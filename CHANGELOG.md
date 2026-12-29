@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 (2026-12-29)
+
+- Errors as reprepro reports them, through the command line
+- release.sh: run the checks before changing the version
+
 ## 0.7.0 (2026-12-29)
 
 - Format the lanes test
