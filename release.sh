@@ -44,9 +44,10 @@ if [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$vers
     exit 1
 fi
 
+# Checks first, so a failure leaves the tree as it was.
+make check
 sed -i "0,/^version = \".*\"$/s//version = \"$version\"/" Cargo.toml
 cargo update -q -p aptsmith
-make check
 cargo build -q --release --locked
 
 last=$(git describe --tags --abbrev=0 2>/dev/null || true)
