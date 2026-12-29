@@ -1,0 +1,24 @@
+[package]
+name = "aptsmith"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+description = "Builds and signs the deb.griffo.io apt repository"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "aptsmith"
+path = "src/main.rs"
+
+[dependencies]
+
+[dev-dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
