@@ -15,7 +15,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git make gcc libc6-dev \
-            reprepro dpkg-dev gnupg sqv xz-utils zstd
+            reprepro dpkg-dev gnupg gpgv sqv xz-utils zstd
       - uses: actions/checkout@v4
       - name: Install Rust (version from rust-toolchain.toml)
         run: |
