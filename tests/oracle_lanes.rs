@@ -60,7 +60,10 @@ fn two_lanes_in_one_run() {
         (0, inc("sid", &a2)),
         (0, s(&["export"])),
         // Removal in the free lane only.
-        (1, s(&["--export=never", "removematched", "trixie", "freebie"])),
+        (
+            1,
+            s(&["--export=never", "removematched", "trixie", "freebie"]),
+        ),
         (1, s(&["export", "trixie"])),
     ];
 
