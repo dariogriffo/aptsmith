@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 (2026-12-29)
+
+- Cache each staged .deb's control data and checksums
+
 ## 0.9.0 (2026-12-29)
 
 - Run the mirror's generate_index.sh with each binary
