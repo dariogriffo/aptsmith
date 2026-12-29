@@ -42,6 +42,9 @@ pub struct Session<'a> {
     dereferenced: BTreeSet<String>,
     /// First error's exit status.
     error: Option<u8>,
+    /// Targets whose contents changed (reprepro warns about each, as
+    /// nothing was exported).
+    modified: BTreeSet<String>,
 }
 
 impl<'a> Session<'a> {
@@ -53,6 +56,7 @@ impl<'a> Session<'a> {
             added: BTreeSet::new(),
             dereferenced: BTreeSet::new(),
             error: None,
+            modified: BTreeSet::new(),
         }
     }
 
@@ -187,6 +191,7 @@ impl<'a> Session<'a> {
                 }
             }
         }
+        self.modified.insert(target.to_string());
         let t = self.state.targets.entry(target.to_string()).or_default();
         if let Some(old) = t.insert(name.to_string(), pkg) {
             self.dereferenced.extend(old.files);
@@ -197,6 +202,7 @@ impl<'a> Session<'a> {
     /// Remove `name` from `target`; its files lose a use.
     pub fn remove_from_target(&mut self, target: &str, name: &str) -> Option<Package> {
         let old = self.state.targets.get_mut(target)?.remove(name)?;
+        self.modified.insert(target.to_string());
         self.dereferenced.extend(old.files.iter().cloned());
         Some(old)
     }
@@ -448,6 +454,7 @@ impl<'a> Session<'a> {
         }
         println!("Installing (and possibly deleting) packages...");
         for (target, n, p) in plan {
+            self.modified.insert(target.clone());
             let t = self.state.targets.entry(target).or_default();
             if let Some(old) = t.insert(n, p) {
                 self.dereferenced.extend(old.files);
@@ -548,6 +555,19 @@ impl<'a> Session<'a> {
         if save && let Err(e) = self.state.save(&self.layout.dbdir) {
             eprintln!("{e}");
             self.fail(code::ERROR);
+        }
+        // reprepro warns, per changed target in conf order, when it frees
+        // its distributions at the very end.
+        for d in &self.config.distributions {
+            for (c, a) in Session::targets_of(d, None) {
+                let id = target_id(&d.codename, &c, &a);
+                if self.modified.contains(&id) {
+                    eprintln!(
+                        "Warning: database '{id}' was modified but no index file was exported.\n\
+                         Changes will only be visible after the next 'export'!"
+                    );
+                }
+            }
         }
         match self.error {
             Some(c) => {

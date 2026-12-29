@@ -1,2 +1,3 @@
-Copies of the mirror repo's reprepro/conf and reprepro-free/conf, taken
-2026-12-29, so tests read the real configuration.
+Copies of the mirror repo's reprepro/conf, reprepro-free/conf and
+generate_index.sh, taken 2026-12-29, so tests read the real configuration
+and run the real script. Refresh them when the mirror's change.

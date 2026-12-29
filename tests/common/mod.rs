@@ -526,12 +526,9 @@ impl Pair {
 
 // ------------------------------------------------------------ oracle runs
 
-/// reprepro lines aptsmith does not print: harmless notes the mirror's
-/// script already filters out.
-const REPREPRO_ONLY: &[&str] = &[
-    "was modified but no index file was exported",
-    "Changes will only be visible after the next 'export'",
-];
+/// reprepro lines aptsmith does not print (none: aptsmith prints every
+/// line the mirror's script can see).
+const REPREPRO_ONLY: &[&str] = &[];
 
 /// A command's output with the repository root replaced by `<root>` and
 /// reprepro-only notes dropped, for comparing the two tools.
