@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2 (2026-12-29)
+
+- Tests: only published files, and what the script reads, must match
+
 ## 0.11.1 (2026-12-29)
 
 - Ship tools/real-compare.sh in the release tarball
