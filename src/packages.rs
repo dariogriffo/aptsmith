@@ -19,13 +19,13 @@ pub fn entry(
 ) -> String {
     let size = sums.size.to_string();
     let add = [
-        ("Priority", priority),
-        ("Section", section),
-        ("Filename", filename),
-        ("Size", size.as_str()),
-        ("SHA256", sums.sha256.as_str()),
-        ("SHA1", sums.sha1.as_str()),
-        ("MD5sum", sums.md5.as_str()),
+        ("Priority", Some(priority)),
+        ("Section", Some(section)),
+        ("Filename", Some(filename)),
+        ("Size", Some(size.as_str())),
+        ("SHA256", Some(sums.sha256.as_str())),
+        ("SHA1", Some(sums.sha1.as_str())),
+        ("MD5sum", Some(sums.md5.as_str())),
     ];
     let normal = chunk::normalize(chunk_text, "Package", name);
     chunk::replace_fields(&normal, &add, "Description", true).expect("maybe_missing is set")

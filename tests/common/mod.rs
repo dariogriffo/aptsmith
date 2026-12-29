@@ -212,6 +212,8 @@ pub struct Src {
     /// Binary packages the control file declares: name and architecture.
     pub binaries: Vec<(String, String)>,
     pub section: String,
+    /// `None` leaves Priority out of debian/control's source paragraph.
+    pub priority: Option<String>,
     /// Content of the one upstream file; the same content gives the same
     /// orig tarball bytes.
     pub upstream: String,
@@ -224,6 +226,7 @@ impl Src {
             version: version.into(),
             binaries: vec![(name.into(), "any".into())],
             section: "utils".into(),
+            priority: Some("optional".into()),
             upstream: format!("{name} upstream source\n"),
         }
     }
@@ -269,11 +272,11 @@ impl Src {
             "3.0 (quilt)"
         };
         fs::write(tree.join("debian/source/format"), format!("{format}\n")).unwrap();
-        let mut control = format!(
-            "Source: {}\nSection: {}\nPriority: optional\nMaintainer: Test <test@invalid>\n\
-             Standards-Version: 4.7.0\n",
-            self.name, self.section
-        );
+        let mut control = format!("Source: {}\nSection: {}\n", self.name, self.section);
+        if let Some(p) = &self.priority {
+            writeln!(control, "Priority: {p}").unwrap();
+        }
+        control.push_str("Maintainer: Test <test@invalid>\nStandards-Version: 4.7.0\n");
         for (b, arch) in &self.binaries {
             write!(
                 control,

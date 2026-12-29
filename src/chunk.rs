@@ -20,6 +20,26 @@ pub enum ChunkError {
 /// blank space and leading `#` comment lines go, every `\r` goes, and the
 /// text ends at the first empty line, which must be the end of the file.
 pub fn extract(raw: &[u8]) -> Result<String, ChunkError> {
+    extract_with(raw, true)
+}
+
+/// As `extract`; `comments` says whether leading `#` lines are skipped
+/// (control files: yes; `.dsc` files: no).
+pub fn extract_with(raw: &[u8], comments: bool) -> Result<String, ChunkError> {
+    let (text, after) = extract_first(raw, comments)?;
+    if after < raw.len() {
+        return Err(if raw[after] == 0 {
+            ChunkError::Nul
+        } else {
+            ChunkError::DataAfterEnd
+        });
+    }
+    Ok(text)
+}
+
+/// The first paragraph, cleaned as `extract` does, and the offset of what
+/// follows it; whatever follows is not looked at.
+pub fn extract_first(raw: &[u8], comments: bool) -> Result<(String, usize), ChunkError> {
     if raw.is_empty() {
         return Err(ChunkError::Empty);
     }
@@ -29,7 +49,7 @@ pub fn extract(raw: &[u8]) -> Result<String, ChunkError> {
     while s < len && ws(raw[s]) {
         s += 1;
     }
-    while s < len && raw[s] == b'#' {
+    while comments && s < len && raw[s] == b'#' {
         while s < len && raw[s] != b'\n' {
             s += 1;
         }
@@ -75,16 +95,11 @@ pub fn extract(raw: &[u8]) -> Result<String, ChunkError> {
     if out.is_empty() {
         return Err(ChunkError::OnlySpaces);
     }
-    if after < len {
-        return Err(if raw[after] == 0 {
-            ChunkError::Nul
-        } else {
-            ChunkError::DataAfterEnd
-        });
-    }
     // reprepro copies bytes. aptsmith keeps text, so a control file that is
     // not UTF-8 is refused rather than altered.
-    String::from_utf8(out).map_err(|_| ChunkError::NotUtf8)
+    String::from_utf8(out)
+        .map(|t| (t, after))
+        .map_err(|_| ChunkError::NotUtf8)
 }
 
 /// Split a chunk into its fields, each with its continuation lines and the
@@ -138,12 +153,13 @@ pub fn normalize(chunk: &str, name: &str, value: &str) -> String {
 
 /// reprepro's `chunk_replacefields`: drop every field named in `add`, and
 /// write `add` in order just before the field called `before`; when there is
-/// no such field and `maybe_missing` is set, write them at the end.
+/// no such field and `maybe_missing` is set, write them at the end. A `None`
+/// value only deletes the field.
 ///
 /// Returns `None` when `before` is missing and `maybe_missing` is not set.
 pub fn replace_fields(
     chunk: &str,
-    add: &[(&str, &str)],
+    add: &[(&str, Option<&str>)],
     before: &str,
     maybe_missing: bool,
 ) -> Option<String> {
@@ -151,6 +167,7 @@ pub fn replace_fields(
     let mut added = false;
     let write_all = |out: &mut String| {
         for (k, v) in add {
+            let Some(v) = v else { continue };
             out.push_str(k);
             out.push_str(": ");
             out.push_str(v);
@@ -219,11 +236,12 @@ mod tests {
 
     #[test]
     fn replace_before_description() {
-        let c = "Package: a\nSection: x\nDescription: d\n long\nHomepage: h\n";
+        let c = "Package: a\nSection: x\nStatus: s\nDescription: d\n long\nHomepage: h\n";
         let add = [
-            ("Priority", "optional"),
-            ("Section", "utils"),
-            ("Filename", "f"),
+            ("Priority", Some("optional")),
+            ("Section", Some("utils")),
+            ("Status", None),
+            ("Filename", Some("f")),
         ];
         assert_eq!(
             replace_fields(c, &add, "Description", true).unwrap(),

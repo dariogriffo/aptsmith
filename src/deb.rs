@@ -113,8 +113,8 @@ pub enum DebError {
     BadControlChunk(PathBuf, crate::chunk::ChunkError),
     MissingPackage(PathBuf),
     MissingField(PathBuf, &'static str),
-    ForbiddenNameChar(char, String),
-    ForbiddenVersionChar(char, String),
+    /// A name or version reprepro refuses; the message is reprepro's.
+    Refused(String),
     NoSection(String),
     NoPriority(String),
 }
@@ -126,14 +126,6 @@ impl DebError {
             DebError::NoControlTar(_) => 249,
             _ => 255,
         }
-    }
-}
-
-fn show_char(c: char) -> String {
-    if c == ' ' {
-        "' '".to_string()
-    } else {
-        format!("0x{:02x}", c as u32)
     }
 }
 
@@ -199,16 +191,7 @@ impl fmt::Display for DebError {
             DebError::MissingField(p, field) => {
                 write!(f, "No {field} field in {}'s control file!", p.display())
             }
-            DebError::ForbiddenNameChar(c, n) => write!(
-                f,
-                "Character {} not allowed in package name: '{n}'!\nTo ignore use --ignore=forbiddenchar.",
-                show_char(*c)
-            ),
-            DebError::ForbiddenVersionChar(c, v) => write!(
-                f,
-                "Character {} not allowed in version: '{v}'!\nTo ignore use --ignore=forbiddenchar.",
-                show_char(*c)
-            ),
+            DebError::Refused(m) => f.write_str(m),
             DebError::NoSection(n) => write!(f, "No section given for '{n}', skipping."),
             DebError::NoPriority(n) => write!(f, "No priority given for '{n}', skipping."),
         }
@@ -247,36 +230,13 @@ fn check(path: &Path, c: &Paragraph) -> Result<(), DebError> {
             return Err(DebError::MissingField(p(), field));
         }
     }
-    check_name(name)?;
-    check_version(c.get("Version").unwrap_or_default())?;
+    crate::checks::package_name(name).map_err(DebError::Refused)?;
+    crate::checks::version(c.get("Version").unwrap_or_default()).map_err(DebError::Refused)?;
     if c.get("Section").is_none_or(str::is_empty) {
         return Err(DebError::NoSection(name.to_string()));
     }
     if c.get("Priority").is_none_or(str::is_empty) {
         return Err(DebError::NoPriority(name.to_string()));
-    }
-    Ok(())
-}
-
-/// Package names: a lower-case letter or digit, then letters, digits,
-/// `+`, `-` and `.`.
-pub fn check_name(name: &str) -> Result<(), DebError> {
-    for (i, c) in name.chars().enumerate() {
-        let ok =
-            c.is_ascii_lowercase() || c.is_ascii_digit() || (i > 0 && matches!(c, '+' | '-' | '.'));
-        if !ok {
-            return Err(DebError::ForbiddenNameChar(c, name.to_string()));
-        }
-    }
-    Ok(())
-}
-
-/// Versions: letters, digits and `.+-~:`.
-pub fn check_version(v: &str) -> Result<(), DebError> {
-    for c in v.chars() {
-        if !(c.is_ascii_alphanumeric() || ".+-~:".contains(c)) {
-            return Err(DebError::ForbiddenVersionChar(c, v.to_string()));
-        }
     }
     Ok(())
 }
@@ -354,33 +314,6 @@ fn control_from_tar(path: &Path, ext: &str, data: &[u8]) -> Result<Vec<u8>, DebE
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names() {
-        for ok in ["a", "0ad", "libc6", "g++", "foo-bar.baz", "a+"] {
-            assert!(check_name(ok).is_ok(), "{ok}");
-        }
-        for bad in ["UPPER", ".dot", "a_b", "-a", "+a", "aB"] {
-            assert!(check_name(bad).is_err(), "{bad}");
-        }
-        let e = check_name("UPPER").unwrap_err().to_string();
-        assert_eq!(
-            e,
-            "Character 0x55 not allowed in package name: 'UPPER'!\nTo ignore use --ignore=forbiddenchar."
-        );
-    }
-
-    #[test]
-    fn versions() {
-        for ok in ["1.0-1", "a1.0", "1:2:3-1", "2:1.27.0-1~griffo"] {
-            assert!(check_version(ok).is_ok(), "{ok}");
-        }
-        let e = check_version("1.0 -1").unwrap_err().to_string();
-        assert_eq!(
-            e,
-            "Character ' ' not allowed in version: '1.0 -1'!\nTo ignore use --ignore=forbiddenchar."
-        );
-    }
 
     #[test]
     fn checksums() {
