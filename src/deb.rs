@@ -63,6 +63,9 @@ impl Checksums {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deb {
     pub path: PathBuf,
+    /// The control file as reprepro keeps it (see `chunk::extract`): the
+    /// text the Packages entry is made from.
+    pub chunk: String,
     pub control: Paragraph,
     pub checksums: Checksums,
 }
@@ -107,6 +110,7 @@ pub enum DebError {
     BadControlTar(PathBuf, String),
     NoControlFile(PathBuf),
     BadControl(PathBuf, String),
+    BadControlChunk(PathBuf, crate::chunk::ChunkError),
     MissingPackage(PathBuf),
     MissingField(PathBuf, &'static str),
     ForbiddenNameChar(char, String),
@@ -162,6 +166,35 @@ impl fmt::Display for DebError {
             DebError::BadControl(p, m) => {
                 write!(f, "Error parsing control file of {}: {m}", p.display())
             }
+            DebError::BadControlChunk(p, e) => match e {
+                crate::chunk::ChunkError::Empty => {
+                    write!(f, "Error: Empty control file within {}!", p.display())
+                }
+                crate::chunk::ChunkError::OnlySpaces => {
+                    write!(
+                        f,
+                        "Could only find spaces within control file of '{}'!",
+                        p.display()
+                    )
+                }
+                crate::chunk::ChunkError::Nul => {
+                    write!(
+                        f,
+                        "Unexpected \\0 character within control file of '{}'!",
+                        p.display()
+                    )
+                }
+                crate::chunk::ChunkError::NotUtf8 => write!(
+                    f,
+                    "Control file of '{}' is not UTF-8 (aptsmith cannot keep it byte for byte)",
+                    p.display()
+                ),
+                crate::chunk::ChunkError::DataAfterEnd => write!(
+                    f,
+                    "Unexpected data after ending empty line in control file of '{}'!",
+                    p.display()
+                ),
+            },
             DebError::MissingPackage(p) => write!(f, "Missing 'Package' field in {}!", p.display()),
             DebError::MissingField(p, field) => {
                 write!(f, "No {field} field in {}'s control file!", p.display())
@@ -187,13 +220,16 @@ impl std::error::Error for DebError {}
 /// Read and check a `.deb`, as reprepro's `includedeb` does before it looks
 /// at the target suite.
 pub fn read(path: &Path) -> Result<Deb, DebError> {
-    let control_text = read_control_text(path)?;
-    let control = Paragraph::parse_one(&control_text)
+    let raw = read_control_bytes(path)?;
+    let chunk = crate::chunk::extract(&raw)
+        .map_err(|e| DebError::BadControlChunk(path.to_path_buf(), e))?;
+    let control = Paragraph::parse_one(&chunk)
         .map_err(|e| DebError::BadControl(path.to_path_buf(), e.to_string()))?;
     check(path, &control)?;
     let checksums = Checksums::of_file(path).map_err(|e| DebError::Io(path.to_path_buf(), e))?;
     Ok(Deb {
         path: path.to_path_buf(),
+        chunk,
         control,
         checksums,
     })
@@ -247,8 +283,8 @@ pub fn check_version(v: &str) -> Result<(), DebError> {
 
 // ------------------------------------------------------------------- ar + tar
 
-/// The text of `./control` inside `control.tar*`.
-fn read_control_text(path: &Path) -> Result<String, DebError> {
+/// The bytes of `./control` inside `control.tar*`.
+fn read_control_bytes(path: &Path) -> Result<Vec<u8>, DebError> {
     let p = || path.to_path_buf();
     let f = File::open(path).map_err(|e| DebError::Io(p(), e))?;
     let mut r = BufReader::new(f);
@@ -289,7 +325,7 @@ fn read_control_text(path: &Path) -> Result<String, DebError> {
     }
 }
 
-fn control_from_tar(path: &Path, ext: &str, data: &[u8]) -> Result<String, DebError> {
+fn control_from_tar(path: &Path, ext: &str, data: &[u8]) -> Result<Vec<u8>, DebError> {
     let bad = |m: String| DebError::BadControlTar(path.to_path_buf(), m);
     let reader: Box<dyn Read + '_> = match ext {
         "" => Box::new(data),
@@ -307,11 +343,9 @@ fn control_from_tar(path: &Path, ext: &str, data: &[u8]) -> Result<String, DebEr
             .to_string_lossy()
             .into_owned();
         if name == "./control" || name == "control" {
-            let mut s = String::new();
-            entry
-                .read_to_string(&mut s)
-                .map_err(|e| bad(e.to_string()))?;
-            return Ok(s);
+            let mut b = Vec::new();
+            entry.read_to_end(&mut b).map_err(|e| bad(e.to_string()))?;
+            return Ok(b);
         }
     }
     Err(DebError::NoControlFile(path.to_path_buf()))
