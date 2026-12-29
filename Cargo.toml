@@ -27,6 +27,13 @@ tar = "0.4.47"
 walkdir = "3.1.1"
 zstd = "0.14.6"
 
+sequoia-openpgp = { version = "2.6", default-features = false, features = ["crypto-rust", "allow-experimental-crypto", "allow-variable-time-crypto"], optional = true }
+
+[features]
+# In-process signing with Sequoia (`--sign-key-file`). Off by default: the
+# mirror signs with gpg today. Backend choice: see the ticket on signing.
+sequoia = ["dep:sequoia-openpgp"]
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

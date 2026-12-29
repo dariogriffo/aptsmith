@@ -219,3 +219,48 @@ fn missing_file_and_bad_extension() {
         ],
     );
 }
+
+/// Signed in-process with Sequoia from a key file: the tree still equals
+/// reprepro's (signed with gpg), and both verify with gpgv and sqv.
+#[cfg(feature = "sequoia")]
+#[test]
+fn sequoia_signer() {
+    use common::{Tool, run};
+    let p = Pair::new();
+    let a = Deb::new("hello", "1.0-1~griffo", "amd64").build(&p.fixtures);
+    let s = Src::new("hello", "1.0-1~griffo").build(&p.fixtures.join("s"));
+    let keyfile = p.fixtures.join("secret.pgp");
+    let out = run(std::process::Command::new("gpg")
+        .env("GNUPGHOME", &p.key.gnupg_home)
+        .args(["--batch", "--export-secret-keys", &p.key.fingerprint]));
+    std::fs::write(&keyfile, out.stdout).unwrap();
+    let dists = [Dist::new("trixie")];
+    let rr = p.repo("rr", Tool::Reprepro, &dists, &[]);
+    let ap = p.repo("ap", Tool::Aptsmith, &dists, &[]);
+    for r in [&rr, &ap] {
+        let c = inc("trixie", &[&a]);
+        assert_eq!(
+            r.cmd(&c.iter().map(String::as_str).collect::<Vec<_>>())
+                .code,
+            Some(0)
+        );
+        let c = dsc("trixie", &s);
+        assert_eq!(
+            r.cmd(&c.iter().map(String::as_str).collect::<Vec<_>>())
+                .code,
+            Some(0)
+        );
+    }
+    assert_eq!(rr.cmd(&["export"]).code, Some(0));
+    // No gpg involved: an empty GNUPGHOME would not have the key anyway.
+    let o = ap.cmd(&["--sign-key-file", &keyfile.to_string_lossy(), "export"]);
+    assert_eq!(o.code, Some(0), "{o:?}");
+    let report = aptsmith::compare::compare_trees(
+        &rr.outdir(),
+        &ap.outdir(),
+        &aptsmith::compare::Options {
+            keyring: p.key.keyring.clone(),
+        },
+    );
+    assert!(report.is_empty(), "{report}");
+}

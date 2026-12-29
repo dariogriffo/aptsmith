@@ -125,7 +125,13 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Export one suite from `state`, dated `unix` (seconds since the epoch).
-pub fn export(layout: &Layout, d: &Distribution, state: &State, unix: i64) -> Result<(), String> {
+pub fn export(
+    layout: &Layout,
+    d: &Distribution,
+    state: &State,
+    signer: &sign::Signer,
+    unix: i64,
+) -> Result<(), String> {
     let mut listed: Vec<Listed> = Vec::new();
     let empty = Default::default();
     for comp in &d.components {
@@ -178,7 +184,7 @@ pub fn export(layout: &Layout, d: &Distribution, state: &State, unix: i64) -> Re
     let release = top_release(d, &release_date(unix), &listed);
     match &d.sign_with {
         Some(key) => {
-            let (inrelease, detached) = sign::sign_release(release.as_bytes(), key)?;
+            let (inrelease, detached) = sign::sign_release(signer, release.as_bytes(), key)?;
             write_file(&base.join("Release"), release.as_bytes())?;
             write_file(&base.join("InRelease"), &inrelease)?;
             write_file(&base.join("Release.gpg"), &detached)?;

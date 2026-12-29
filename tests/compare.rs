@@ -70,12 +70,18 @@ impl Base {
 
     /// Sign `dir/Release` again into Release.gpg and InRelease.
     fn resign(&self, dir: &Path) {
+        self.resign_with(dir, &[]);
+    }
+
+    /// Re-sign with extra gpg options (such as a digest algorithm).
+    fn resign_with(&self, dir: &Path, extra: &[&str]) {
         let fpr = &self.pair.key.fingerprint;
         let gpg = |args: &[&str]| {
             run(Command::new("gpg")
                 .env("GNUPGHOME", &self.pair.key.gnupg_home)
                 .current_dir(dir)
                 .args(["--batch", "--yes", "--default-key", fpr])
+                .args(extra)
                 .args(args));
         };
         gpg(&["-abs", "-o", "Release.gpg", "Release"]);
@@ -193,6 +199,18 @@ fn comparator_cases() {
 
     // Same text, different gzip bytes: allowed, as long as Release lists the
     // new file correctly (redone and re-signed here).
+    // A SHA-1 signature verifies with gpgv but not with sqv's policy, and
+    // the comparator must say so: the policy check really runs.
+    let (l, r) = b.copies("sha1");
+    b.resign_with(&r.join("dists/trixie"), &["--digest-algo", "SHA1"]);
+    let rep = b.compare(&l, &r);
+    assert!(
+        rep.differences
+            .iter()
+            .any(|d| matches!(&d.kind, Kind::Signature(Side::Right, m) if m.contains("sqv"))),
+        "{rep}"
+    );
+
     let (l, r) = b.copies("gzip");
     let gz = r.join(format!("{PKG}.gz"));
     run(Command::new("bash").arg("-c").arg(format!(
