@@ -98,7 +98,8 @@ fn comparator_cases() {
 
     // Identical copies match.
     let (l, r) = b.copies("same");
-    assert!(b.compare(&l, &r).is_empty());
+    let rep = b.compare(&l, &r);
+    assert!(rep.is_empty(), "{rep}");
 
     // A file in one tree only.
     let (l, r) = b.copies("missing");
