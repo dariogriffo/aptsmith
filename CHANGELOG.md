@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 (2026-12-29)
+
+- Format the lanes test
+- Test the main and free lanes in one run
+
 ## 0.6.0 (2026-12-29)
 
 - list, listfilter and removesrc
