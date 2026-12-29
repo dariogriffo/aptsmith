@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 (2026-12-29)
+
+- Remove the Sequoia signer
+
 ## 0.11.2 (2026-12-29)
 
 - Tests: only published files, and what the script reads, must match
