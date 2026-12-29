@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (2026-12-29)
+
+- db: hold the repository with a kernel lock, so a killed run never leaves it locked
+
 ## 0.1.0 (2026-12-29)
 
 - Add release.sh (semantic versioning) and --version
