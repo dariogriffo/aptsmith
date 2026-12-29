@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+- Signing: optional in-process Sequoia signer, SHA-1 policy test
+
 ## 0.3.0 (2026-12-29)
 
 - import: take over a tree reprepro published
