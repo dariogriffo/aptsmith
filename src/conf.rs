@@ -224,7 +224,9 @@ pub struct Distribution {
     /// As written, `source` included, in file order.
     pub architectures: Vec<String>,
     pub components: Vec<String>,
-    pub description: String,
+    /// `None` when the stanza has no Description (the field is then left
+    /// out of Release files).
+    pub description: Option<String>,
     /// Key to sign with. `None` means unsigned.
     pub sign_with: Option<String>,
     /// Names of `conf/pulls` rules this suite is filled from.
@@ -309,10 +311,7 @@ pub fn parse_distributions(text: &str) -> Result<Vec<Distribution>, ConfError> {
             suite: s.get("Suite").map(|(v, _)| v.to_string()),
             architectures,
             components,
-            description: s
-                .get("Description")
-                .map(|(v, _)| v.to_string())
-                .unwrap_or_default(),
+            description: s.get("Description").map(|(v, _)| v.to_string()),
             sign_with: s.get("SignWith").map(|(v, _)| v.to_string()),
             pull: s.get("Pull").map(|(v, _)| words(v)).unwrap_or_default(),
         });
@@ -424,7 +423,7 @@ mod tests {
         );
         assert!(d.has_source());
         assert_eq!(d.components, ["main"]);
-        assert_eq!(d.description, "Test repo");
+        assert_eq!(d.description.as_deref(), Some("Test repo"));
         assert_eq!(d.sign_with.as_deref(), Some("ABCD"));
         assert!(d.pull.is_empty());
     }

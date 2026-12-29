@@ -1,3 +1,4 @@
 fn main() {
-    std::process::exit(0);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::exit(aptsmith::cli::run(&args));
 }

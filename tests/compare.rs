@@ -203,14 +203,23 @@ fn comparator_cases() {
     fix_release(&r.join("dists/trixie"));
     b.resign(&r.join("dists/trixie"));
     let rep = b.compare(&l, &r);
-    // Only the Release text differs (new hashes of Packages.gz).
+    // The new Packages.gz hashes in Release are masked; nothing differs.
+    assert!(rep.is_empty(), "{rep}");
+
+    // But a Release listing wrong hashes for a .gz is caught in that tree.
+    let (l, r) = b.copies("gzlist");
+    let gz = r.join(format!("{PKG}.gz"));
+    run(Command::new("bash").arg("-c").arg(format!(
+        "gzip -1 -c {p} > {gz}",
+        p = r.join(PKG).display(),
+        gz = gz.display()
+    )));
+    let k = kinds(&b.compare(&l, &r));
     assert!(
-        rep.differences
-            .iter()
-            .all(|d| d.path == "dists/trixie/Release"),
-        "{rep}"
+        k.iter().any(|(p, kind)| p == &format!("{PKG}.gz")
+            && matches!(kind, Kind::ReleaseList(Side::Right, _))),
+        "{k:?}"
     );
-    assert!(!rep.is_empty());
 
     // Different gzip text.
     let (l, r) = b.copies("gztext");

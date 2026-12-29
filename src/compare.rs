@@ -7,8 +7,8 @@
 //! - `*.gz`: same bytes, or else the same text once decompressed. apt checks
 //!   the hashes the signed Release lists, not reprepro's compressor, so the
 //!   compressed bytes are free to differ.
-//! - top-level `dists/<suite>/Release`: same bytes once the `Date:` line is
-//!   set aside; and in each tree, every file it lists that exists must have
+//! - top-level `dists/<suite>/Release`: same bytes once the `Date:` line and
+//!   the size and hashes of `.gz` entries are set aside; and in each tree, every file it lists that exists must have
 //!   the size and hashes it lists.
 //! - `Release.gpg` and `InRelease`: never compared as bytes (a signature
 //!   holds its own time). In each tree, both must verify with gpgv and sqv
@@ -246,11 +246,21 @@ fn compare_one(rel: &str, l: &Path, r: &Path, report: &mut Report) {
     report.push(rel, Kind::Bytes);
 }
 
-/// The Release text without its `Date:` line.
+/// The Release text without its `Date:` line, and with the size and hash
+/// of every `.gz` entry masked: compressed bytes may differ (their listed
+/// values are checked against the files in each tree instead).
 fn strip_date(b: &[u8]) -> String {
     String::from_utf8_lossy(b)
         .split_inclusive('\n')
         .filter(|l| !l.starts_with("Date:"))
+        .map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if l.starts_with(' ') && f.len() == 3 && f[2].ends_with(".gz") {
+                format!(" <gz> <gz> {}\n", f[2])
+            } else {
+                l.to_string()
+            }
+        })
         .collect()
 }
 

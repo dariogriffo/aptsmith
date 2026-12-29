@@ -503,3 +503,55 @@ impl Pair {
         self.fixtures.join(p).to_string_lossy().into_owned()
     }
 }
+
+// ------------------------------------------------------------ oracle runs
+
+/// reprepro lines aptsmith does not print: harmless notes the mirror's
+/// script already filters out.
+const REPREPRO_ONLY: &[&str] = &[
+    "was modified but no index file was exported",
+    "Changes will only be visible after the next 'export'",
+];
+
+/// A command's output with the repository root replaced by `<root>` and
+/// reprepro-only notes dropped, for comparing the two tools.
+pub fn normalized(o: &CmdOutput, root: &Path) -> Vec<String> {
+    let r = root.to_string_lossy();
+    format!("{}{}", o.stdout, o.stderr)
+        .lines()
+        .filter(|l| !REPREPRO_ONLY.iter().any(|x| l.contains(x)))
+        .map(|l| l.replace(r.as_ref(), "<root>"))
+        .collect()
+}
+
+/// Run the same commands with reprepro and aptsmith, each in its own
+/// repository with the same conf, and check that every command gives the
+/// same exit status and messages, and that the final trees match.
+pub fn same_as_reprepro(
+    pair: &Pair,
+    label: &str,
+    dists: &[Dist],
+    pulls: &[PullRule],
+    cmds: &[Vec<String>],
+) {
+    let a = pair.repo(&format!("{label}-reprepro"), Tool::Reprepro, dists, pulls);
+    let b = pair.repo(&format!("{label}-aptsmith"), Tool::Aptsmith, dists, pulls);
+    for c in cmds {
+        let args: Vec<&str> = c.iter().map(String::as_str).collect();
+        let (oa, ob) = (a.cmd(&args), b.cmd(&args));
+        let (na, nb) = (normalized(&oa, &a.root), normalized(&ob, &b.root));
+        assert_eq!(
+            (oa.code, &na),
+            (ob.code, &nb),
+            "{label}: {c:?}\nreprepro: {oa:?}\naptsmith: {ob:?}"
+        );
+    }
+    let report = aptsmith::compare::compare_trees(
+        &a.outdir(),
+        &b.outdir(),
+        &aptsmith::compare::Options {
+            keyring: pair.key.keyring.clone(),
+        },
+    );
+    assert!(report.is_empty(), "{label}: {report}");
+}

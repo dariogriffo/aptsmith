@@ -50,6 +50,11 @@ fn free_lane_conf() {
     assert!(c.pulls.is_empty());
     for s in SUITES {
         let d = c.distribution(s).unwrap();
-        assert!(d.description.starts_with("Free lane of deb.griffo.io"));
+        assert!(
+            d.description
+                .as_deref()
+                .unwrap()
+                .starts_with("Free lane of deb.griffo.io")
+        );
     }
 }

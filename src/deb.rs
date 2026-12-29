@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::control::Paragraph;
 
 /// Size and checksums of a file, lower-case hex.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Checksums {
     pub size: u64,
     pub md5: String,
@@ -124,6 +124,8 @@ impl DebError {
     pub fn exit_code(&self) -> i32 {
         match self {
             DebError::NoControlTar(_) => 249,
+            // reprepro returns -errno, so the status is 256 - errno.
+            DebError::Io(_, e) => e.raw_os_error().map_or(255, |n| (256 - n).clamp(1, 255)),
             _ => 255,
         }
     }
@@ -133,7 +135,15 @@ impl fmt::Display for DebError {
     /// The message reprepro prints.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DebError::Io(p, e) => write!(f, "Error opening '{}': {e}", p.display()),
+            DebError::Io(p, e) => match e.raw_os_error() {
+                // reprepro: "Error <errno> opening <file>: <strerror>".
+                Some(n) => {
+                    let text = e.to_string();
+                    let text = text.split(" (os error").next().unwrap_or(&text);
+                    write!(f, "Error {n} opening {}: {text}", p.display())
+                }
+                None => write!(f, "Error opening {}: {e}", p.display()),
+            },
             DebError::NotAr(p) => {
                 write!(
                     f,
