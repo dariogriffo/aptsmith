@@ -46,3 +46,10 @@ Versions follow semantic versioning. Releases are made with
 writes the CHANGELOG, tags `v<version>` and publishes the x86_64 Linux
 binary on GitHub. 0.x releases are work in progress; 1.0.0 is released
 when the tool is accepted for the mirror.
+
+## What must match
+
+Only what is published: `dists/` and `pool/`, as the comparator checks them.
+Messages and logs may differ from reprepro's. The exceptions are what the
+mirror's script reads: the exit status, the `list`/`listfilter` output and
+the `ERROR: '<file>' cannot be included` lines it records as failures.

@@ -526,24 +526,32 @@ impl Pair {
 
 // ------------------------------------------------------------ oracle runs
 
-/// reprepro lines aptsmith does not print (none: aptsmith prints every
-/// line the mirror's script can see).
-const REPREPRO_ONLY: &[&str] = &[];
-
-/// A command's output with the repository root replaced by `<root>` and
-/// reprepro-only notes dropped, for comparing the two tools.
+/// What must match between the tools for one command. Only published
+/// files matter, so messages are free to differ, except what the mirror's
+/// script reads: the output of `list`/`listfilter` (data it uses) and the
+/// `ERROR: '<file>' cannot be included` lines it records as failures.
 pub fn normalized(o: &CmdOutput, root: &Path) -> Vec<String> {
     let r = root.to_string_lossy();
-    format!("{}{}", o.stdout, o.stderr)
-        .lines()
-        .filter(|l| !REPREPRO_ONLY.iter().any(|x| l.contains(x)))
+    let listing = o.args.iter().any(|a| a == "list" || a == "listfilter");
+    let mut out: Vec<String> = Vec::new();
+    if listing {
+        out.extend(o.stdout.lines().map(String::from));
+    }
+    out.extend(
+        format!("{}{}", o.stdout, o.stderr)
+            .lines()
+            .filter(|l| l.starts_with("ERROR: '") && l.contains("' cannot be included"))
+            .map(String::from),
+    );
+    out.into_iter()
         .map(|l| l.replace(r.as_ref(), "<root>"))
         .collect()
 }
 
 /// Run the same commands with reprepro and aptsmith, each in its own
 /// repository with the same conf, and check that every command gives the
-/// same exit status and messages, and that the final trees match.
+/// same exit status and the lines the mirror reads (see `normalized`),
+/// and that the final trees match.
 pub fn same_as_reprepro(
     pair: &Pair,
     label: &str,
