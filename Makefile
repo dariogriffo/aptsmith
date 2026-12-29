@@ -7,7 +7,6 @@ fmt:
 
 clippy:
 	cargo clippy --all-targets --locked -- -D warnings
-	cargo clippy --all-targets --locked --all-features -- -D warnings
 
 test:
-	cargo test --all-targets --locked --all-features
+	cargo test --all-targets --locked

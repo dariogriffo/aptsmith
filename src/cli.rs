@@ -22,8 +22,6 @@ pub struct Options {
     pub component: Option<String>,
     pub package_type: Option<String>,
     pub list_format: Option<String>,
-    /// `--sign-key-file <path>`: sign in-process with Sequoia instead of gpg.
-    pub sign_key_file: Option<String>,
 }
 
 /// Split `args` (without the program name) into options, command and its
@@ -71,7 +69,6 @@ pub fn parse(args: &[String]) -> Result<(Options, String, Vec<String>), String> 
                 o.package_type = Some(v);
             }
             "--list-format" => o.list_format = Some(value(&mut i, flag, inline)?),
-            "--sign-key-file" => o.sign_key_file = Some(value(&mut i, flag, inline)?),
             _ => return Err(format!("unsupported option {a}")),
         }
         i += 1;
@@ -187,13 +184,7 @@ pub fn run(args: &[String]) -> i32 {
                 }
             }
         }
-        "export" => {
-            let signer = match &opts.sign_key_file {
-                Some(f) => crate::sign::Signer::KeyFile(cwd.join(f)),
-                None => crate::sign::Signer::Gpg,
-            };
-            export(&mut s, &signer, &rest)
-        }
+        "export" => export(&mut s, &rest),
         _ => unreachable!(),
     }
     s.finish(changes) as i32
@@ -407,7 +398,7 @@ fn include(s: &mut Session, opts: &Options, rest: &[String], name: &str, ext: &s
     }
 }
 
-fn export(s: &mut Session, signer: &crate::sign::Signer, rest: &[String]) {
+fn export(s: &mut Session, rest: &[String]) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -425,7 +416,7 @@ fn export(s: &mut Session, signer: &crate::sign::Signer, rest: &[String]) {
         let Some(d) = s.distribution(&n) else {
             continue;
         };
-        if let Err(e) = crate::export::export(s.layout, d, &s.state, signer, now) {
+        if let Err(e) = crate::export::export(s.layout, d, &s.state, now) {
             eprintln!("{e}");
             s.fail(code::ERROR);
         }
