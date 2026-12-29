@@ -118,6 +118,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     match command.as_str() {
         "includedeb" | "includedsc" | "export" => {}
+        "import" => return import(&layout, &config, &rest),
         other => {
             eprintln!("aptsmith: unsupported command '{other}'");
             return code::ERROR as i32;
@@ -150,6 +151,61 @@ pub fn run(args: &[String]) -> i32 {
         _ => unreachable!(),
     }
     s.finish(changes) as i32
+}
+
+/// `import [--dry-run]`: fill db/ from the tree reprepro published.
+fn import(layout: &Layout, config: &Config, rest: &[String]) -> i32 {
+    let dry = match rest {
+        [] => false,
+        [a] if a == "--dry-run" => true,
+        _ => {
+            eprintln!("aptsmith: import [--dry-run]");
+            return code::ERROR as i32;
+        }
+    };
+    let _lock = match Lock::take(&layout.dbdir) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("{e}");
+            return code::ERROR as i32;
+        }
+    };
+    let state_file = layout.dbdir.join(crate::db::STATE_FILE);
+    if !dry && state_file.exists() {
+        eprintln!(
+            "aptsmith: {} already exists; import only starts a new state",
+            state_file.display()
+        );
+        return code::ERROR as i32;
+    }
+    let r = crate::import::import(layout, config);
+    for p in &r.problems {
+        eprintln!("problem: {p}");
+    }
+    println!(
+        "{} packages, {} pool files ({} named by no index), {} problems",
+        r.packages,
+        r.state.files.len(),
+        r.unreferenced.len(),
+        r.problems.len()
+    );
+    for u in &r.unreferenced {
+        println!("unreferenced: {u}");
+    }
+    if !r.problems.is_empty() {
+        eprintln!("Nothing imported.");
+        return code::ERROR as i32;
+    }
+    if dry {
+        return 0;
+    }
+    match r.state.save(&layout.dbdir) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            code::ERROR as i32
+        }
+    }
 }
 
 fn include(s: &mut Session, opts: &Options, rest: &[String], name: &str, ext: &str) {
