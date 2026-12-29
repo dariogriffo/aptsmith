@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0 (2026-12-29)
+
+- Add release.sh (semantic versioning) and --version
+- Include engine: pool, state in db/, export and signing, first commands
+- dsc: name the found Section/Priority pair (clippy)
+- Read .dsc files and build Sources entries as reprepro does
+- Packages entries and files, byte for byte as reprepro writes them
+- Read .deb files: control paragraph, checksums, reprepro's refusals
+- Debian version parsing and comparison, checked against dpkg
+- Read reprepro's layout and conf/ (only what the mirror uses)
+- compare test: print the report when identical copies differ
+- Oracle harness and tree comparator
+- Project skeleton: library and binary, pinned toolchain, make check, CI
+- Add README: goal, layout and how correctness is proven
