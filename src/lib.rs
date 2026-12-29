@@ -11,6 +11,7 @@ pub mod deb;
 pub mod dsc;
 pub mod export;
 pub mod import;
+pub mod list;
 pub mod packages;
 pub mod pool;
 pub mod repo;

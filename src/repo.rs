@@ -458,6 +458,53 @@ impl<'a> Session<'a> {
         }
     }
 
+    // ---------------------------------------------------------- removesrc
+
+    /// reprepro's `removesrc <suite> <source> [<version>]` (with
+    /// `Tracking: minimal`): drop every package built from that source, in
+    /// every target of the suite.
+    pub fn remove_source(&mut self, d: &Distribution, source: &str, version: Option<&str>) {
+        if source.contains('=') {
+            eprintln!(
+                "Warning: removesrc treats '=' as normal character.\nDid you want to use removesrcs?"
+            );
+        }
+        let mut found = false;
+        for (c, a) in Session::targets_of(d, None) {
+            let target = target_id(&d.codename, &c, &a);
+            let names: Vec<String> = match self.state.targets.get(&target) {
+                Some(t) => t
+                    .iter()
+                    .filter(|(_, p)| {
+                        p.source == source && version.is_none_or(|v| p.source_version == v)
+                    })
+                    .map(|(n, _)| n.clone())
+                    .collect(),
+                None => continue,
+            };
+            for n in names {
+                found = true;
+                self.remove_from_target(&target, &n);
+            }
+        }
+        if !found {
+            match version {
+                None => eprintln!(
+                    "Nothing about source package '{source}' found in the tracking data of '{}'!\n\
+                     This either means nothing from this source in this version is there,\n\
+                     or the tracking information might be out of date.",
+                    d.codename
+                ),
+                Some(v) => eprintln!(
+                    "Nothing about '{source}' version '{v}' found in the tracking data of '{}'!\n\
+                     This either means nothing from this source in this version is there,\n\
+                     or the tracking information might be out of date.",
+                    d.codename
+                ),
+            }
+        }
+    }
+
     // ------------------------------------------------------------ finishing
 
     /// The end of every command: tidy the pool as reprepro does, save the

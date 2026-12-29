@@ -120,7 +120,8 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     match command.as_str() {
-        "includedeb" | "includedsc" | "export" | "removematched" | "pull" => {}
+        "includedeb" | "includedsc" | "export" | "removematched" | "pull" | "removesrc" => {}
+        "list" | "listfilter" => return list(&layout, &config, &opts, &command, &rest),
         "import" => return import(&layout, &config, &rest),
         other => {
             eprintln!("aptsmith: unsupported command '{other}'");
@@ -150,6 +151,14 @@ pub fn run(args: &[String]) -> i32 {
     match command.as_str() {
         "includedeb" => include(&mut s, &opts, &rest, "includedeb", ".deb"),
         "includedsc" => include(&mut s, &opts, &rest, "includedsc", ".dsc"),
+        "removesrc" => {
+            if !(2..=3).contains(&rest.len()) {
+                eprintln!("aptsmith: removesrc <codename> <source> [<version>]");
+                s.fail(code::ERROR);
+            } else if let Some(d) = s.distribution(&rest[0]) {
+                s.remove_source(d, &rest[1], rest.get(2).map(String::as_str));
+            }
+        }
         "removematched" => {
             if rest.len() != 2 {
                 eprintln!("aptsmith: removematched <codename> <glob>");
@@ -185,6 +194,66 @@ pub fn run(args: &[String]) -> i32 {
         _ => unreachable!(),
     }
     s.finish(changes) as i32
+}
+
+/// `list <suite> [<name>]` and `listfilter <suite> <formula>`: read only.
+fn list(layout: &Layout, config: &Config, opts: &Options, command: &str, rest: &[String]) -> i32 {
+    let usage = || {
+        eprintln!("aptsmith: list <codename> [<package>] | listfilter <codename> <formula>");
+        code::ERROR as i32
+    };
+    let format = match opts.list_format.as_deref().map(crate::list::Format::parse) {
+        None => crate::list::Format::default_format(),
+        Some(Ok(f)) => f,
+        Some(Err(e)) => {
+            eprintln!("aptsmith: {e}");
+            return code::ERROR as i32;
+        }
+    };
+    let filter;
+    let select = match (command, rest) {
+        ("list", [_]) => crate::list::Select::Name(None),
+        ("list", [_, n]) => crate::list::Select::Name(Some(n.as_str())),
+        ("listfilter", [_, f]) => match crate::list::Filter::parse(f) {
+            Ok(f) => {
+                filter = f;
+                crate::list::Select::Filter(&filter)
+            }
+            Err(e) => {
+                eprintln!("aptsmith: {e}");
+                return code::ERROR as i32;
+            }
+        },
+        _ => return usage(),
+    };
+    let Some(d) = config.distribution(&rest[0]) else {
+        eprintln!(
+            "No distribution definition of '{}' found in '{}/distributions'!",
+            rest[0],
+            layout.confdir.display()
+        );
+        return code::ERROR as i32;
+    };
+    let state = match State::load(&layout.dbdir) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return code::ERROR as i32;
+        }
+    };
+    let only_source = opts.package_type.is_some();
+    print!(
+        "{}",
+        crate::list::list(
+            &state,
+            d,
+            opts.component.as_deref(),
+            only_source,
+            &select,
+            &format
+        )
+    );
+    0
 }
 
 /// `import [--dry-run]`: fill db/ from the tree reprepro published.
