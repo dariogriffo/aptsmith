@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 (2026-12-29)
+
+- Ship tools/real-compare.sh in the release tarball
+
 ## 0.11.0 (2026-12-29)
 
 - compare command, real-mirror comparison script, stdout buffered like stdio
