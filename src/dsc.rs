@@ -212,6 +212,9 @@ fn split_line<'a>(l: &'a str, p: &str) -> Result<(&'a str, u64, &'a str), String
     Ok((parts[0], size, parts[2]))
 }
 
+/// Section and Priority found in a `debian/control`, each maybe missing.
+type Found = (Option<String>, Option<String>);
+
 /// Strip a compression suffix: `(base, compression)`.
 fn compression(name: &str) -> (&str, &str) {
     for ext in [".gz", ".xz", ".bz2", ".lzma", ".zst"] {
@@ -224,10 +227,7 @@ fn compression(name: &str) -> (&str, &str) {
 
 /// Section and Priority from `debian/control`, looked for as reprepro does:
 /// the `.debian.tar*` first, otherwise the last `.tar*` listed.
-fn control_from_tarballs(
-    dir: &Path,
-    files: &[DscFile],
-) -> Result<Option<(Option<String>, Option<String>)>, String> {
+fn control_from_tarballs(dir: &Path, files: &[DscFile]) -> Result<Option<Found>, String> {
     let mut debian_tar = None;
     let mut tar = None;
     for f in files {
@@ -258,7 +258,7 @@ fn control_from_tarballs(
 }
 
 /// `debian/control` or `<dir>/debian/control` in a tarball.
-fn control_in_tar(path: &Path) -> Result<Option<(Option<String>, Option<String>)>, String> {
+fn control_in_tar(path: &Path) -> Result<Option<Found>, String> {
     let p = path.display().to_string();
     let file = fs::File::open(path).map_err(|e| format!("Error opening '{p}': {e}"))?;
     let reader: Box<dyn Read> = match compression(&p).1 {
