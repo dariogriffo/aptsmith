@@ -73,11 +73,35 @@ fn extra_lines<'a>(chunk_text: &'a str, name: &str) -> Option<Vec<&'a str>> {
         })
 }
 
+/// reprepro's exit status for an error opening a file: 256 - errno.
+pub fn errno_status(e: &std::io::Error) -> u8 {
+    e.raw_os_error()
+        .map_or(255, |n| (256 - n).clamp(1, 255) as u8)
+}
+
+/// An I/O error's text without Rust's " (os error N)" suffix, as
+/// strerror(3) gives it.
+pub fn strerror(e: &std::io::Error) -> String {
+    let t = e.to_string();
+    t.split(" (os error").next().unwrap_or(&t).to_string()
+}
+
+/// Like [`read`], with the exit status reprepro gives the error.
+pub fn read_with_status(path: &Path) -> Result<Dsc, (String, u8)> {
+    match fs::read(path) {
+        Err(e) => Err((
+            format!("Error opening '{}': {}", path.display(), strerror(&e)),
+            errno_status(&e),
+        )),
+        Ok(_) => read(path).map_err(|m| (m, 255)),
+    }
+}
+
 /// Read a `.dsc` and everything reprepro takes from it. Errors are the
 /// messages reprepro prints.
 pub fn read(path: &Path) -> Result<Dsc, String> {
     let p = path.display().to_string();
-    let raw = fs::read(path).map_err(|e| format!("Error opening '{p}': {e}"))?;
+    let raw = fs::read(path).map_err(|e| format!("Error opening '{p}': {}", strerror(&e)))?;
     if raw.is_empty() {
         return Err(format!("Unexpected empty file '{p}'!"));
     }
@@ -250,6 +274,10 @@ fn control_from_tarballs(dir: &Path, files: &[DscFile]) -> Result<Option<Found>,
     }
     // The .debian.tar first; the .tar only when debian/control was not in it.
     for name in [debian_tar, tar].into_iter().flatten() {
+        // reprepro stops looking, silently, at a file that is not there.
+        if !dir.join(name).is_file() {
+            return Ok(None);
+        }
         if let Some(found) = control_in_tar(&dir.join(name))? {
             return Ok(Some(found));
         }

@@ -227,12 +227,9 @@ fn list(layout: &Layout, config: &Config, opts: &Options, command: &str, rest: &
         _ => return usage(),
     };
     let Some(d) = config.distribution(&rest[0]) else {
-        eprintln!(
-            "No distribution definition of '{}' found in '{}/distributions'!",
-            rest[0],
-            layout.confdir.display()
-        );
-        return code::ERROR as i32;
+        eprintln!("Cannot find definition of distribution '{}'!", rest[0]);
+        eprintln!("There have been errors!");
+        return code::MISSING as i32;
     };
     let state = match State::load(&layout.dbdir) {
         Ok(s) => s,
@@ -327,9 +324,16 @@ fn include(s: &mut Session, opts: &Options, rest: &[String], name: &str, ext: &s
     };
     for f in &rest[1..] {
         if !f.ends_with(ext) {
-            eprintln!(
-                "{name} called with file '{f}' not ending with '{ext}'\nTo ignore use --ignore=extension."
-            );
+            // reprepro names the file for includedeb only.
+            if name == "includedeb" {
+                eprintln!(
+                    "{name} called with file '{f}' not ending with '{ext}'\nTo ignore use --ignore=extension."
+                );
+            } else {
+                eprintln!(
+                    "{name} called with a file not ending with '{ext}'\nTo ignore use --ignore=extension."
+                );
+            }
             s.fail(code::ERROR);
             return;
         }

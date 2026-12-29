@@ -108,6 +108,8 @@ fn golang_series_is_retired() {
         s(&["list", "trixie", "golang-1.28-doc"]),
         s(&["list", "sid"]),
         s(&["-T", "dsc", "list", "sid"]),
+        s(&["list", "nosuchsuite"]),
+        listfilter("nosuchsuite", "golang-1."),
     ]);
     same_as_reprepro(
         &p,

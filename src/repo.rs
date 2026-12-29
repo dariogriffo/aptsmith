@@ -68,11 +68,8 @@ impl<'a> Session<'a> {
     pub fn distribution(&mut self, codename: &str) -> Option<&'a Distribution> {
         let d = self.config.distribution(codename);
         if d.is_none() {
-            eprintln!(
-                "No distribution definition of '{codename}' found in '{}/distributions'!",
-                self.layout.confdir.display()
-            );
-            self.fail(code::ERROR);
+            eprintln!("Cannot find definition of distribution '{codename}'!");
+            self.fail(code::MISSING);
         }
         d
     }
@@ -280,9 +277,9 @@ impl<'a> Session<'a> {
             return Err(code::ERROR);
         }
         let p = Path::new(path);
-        let mut dsc = dsc::read(p).map_err(|e| {
+        let mut dsc = dsc::read_with_status(p).map_err(|(e, status)| {
             eprintln!("{e}");
-            code::ERROR
+            status
         })?;
         if let Some(w) = crate::checks::version_warning(&dsc.version) {
             eprintln!("{w}");
