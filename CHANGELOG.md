@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 (2026-12-29)
+
+- compare command, real-mirror comparison script, stdout buffered like stdio
+
 ## 0.10.0 (2026-12-29)
 
 - Cache each staged .deb's control data and checksums
