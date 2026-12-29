@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+
+- list, listfilter and removesrc
+
 ## 0.5.0 (2026-12-29)
 
 - removematched and pull, for the alias suites
