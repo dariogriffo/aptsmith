@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 (2026-12-29)
+
+- removematched and pull, for the alias suites
+
 ## 0.4.0 (2026-12-29)
 
 - Signing: optional in-process Sequoia signer, SHA-1 policy test
