@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0 (2026-12-29)
+
+- real-compare: time with date only, no bc
+
 ## 0.12.0 (2026-12-29)
 
 - Remove the Sequoia signer
