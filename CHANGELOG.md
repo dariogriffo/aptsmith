@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 (2026-12-29)
+
+- Run the mirror's generate_index.sh with each binary
+
 ## 0.8.0 (2026-12-29)
 
 - Errors as reprepro reports them, through the command line
