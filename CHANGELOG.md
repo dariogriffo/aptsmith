@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+- import: take over a tree reprepro published
+
 ## 0.2.0 (2026-12-29)
 
 - db: hold the repository with a kernel lock, so a killed run never leaves it locked
