@@ -395,18 +395,22 @@ pub struct Repo {
     pub root: PathBuf,
     pub tool: Tool,
     pub gnupg_home: PathBuf,
+    /// Folder holding conf/ and db/ (`reprepro`, or `reprepro-free`).
+    pub state_dir: String,
+    /// Folder for dists/ and pool/ (`apt`, or `apt-free`).
+    pub out_dir: String,
 }
 
 impl Repo {
     pub fn confdir(&self) -> PathBuf {
-        self.root.join("reprepro/conf")
+        self.root.join(&self.state_dir).join("conf")
     }
     pub fn dbdir(&self) -> PathBuf {
-        self.root.join("reprepro/db")
+        self.root.join(&self.state_dir).join("db")
     }
     /// The working directory, where `dists/` and `pool/` are written.
     pub fn outdir(&self) -> PathBuf {
-        self.root.join("apt")
+        self.root.join(&self.out_dir)
     }
 
     /// Create the layout and write `conf/`.
@@ -417,10 +421,26 @@ impl Repo {
         dists: &[Dist],
         pulls: &[PullRule],
     ) -> Repo {
+        Repo::create_lane(root, "reprepro", "apt", tool, key, dists, pulls)
+    }
+
+    /// Like `create`, with the conf/db folder and the output folder named
+    /// (the mirror's free lane is `reprepro-free` and `apt-free`).
+    pub fn create_lane(
+        root: &Path,
+        state_dir: &str,
+        out_dir: &str,
+        tool: Tool,
+        key: &TestKey,
+        dists: &[Dist],
+        pulls: &[PullRule],
+    ) -> Repo {
         let repo = Repo {
             root: root.to_path_buf(),
             tool,
             gnupg_home: key.gnupg_home.clone(),
+            state_dir: state_dir.into(),
+            out_dir: out_dir.into(),
         };
         fs::create_dir_all(repo.confdir()).unwrap();
         fs::create_dir_all(repo.dbdir()).unwrap();
