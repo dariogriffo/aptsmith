@@ -69,14 +69,15 @@ done
 run() {
     # run <tool>
     local t0 t1 rc=0
-    t0=$(date +%s.%N)
+    t0=$(date +%s%N)
     if [[ $1 == aptsmith ]]; then
         (cd "$work/aptsmith" && PATH="$work/shim:$PATH" bash generate_index.sh) > "$work/run-$1.log" 2>&1 || rc=$?
     else
         (cd "$work/reprepro" && bash generate_index.sh) > "$work/run-$1.log" 2>&1 || rc=$?
     fi
-    t1=$(date +%s.%N)
-    printf '%s: exit %s, %.1f s\n' "$1" "$rc" "$(echo "$t1 - $t0" | bc)"
+    t1=$(date +%s%N)
+    ms=$(( (t1 - t0) / 1000000 ))
+    printf '%s: exit %s, %d.%d s\n' "$1" "$rc" $((ms / 1000)) $((ms % 1000 / 100))
 }
 
 echo "== generate_index.sh"
