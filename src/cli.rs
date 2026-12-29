@@ -79,6 +79,10 @@ pub fn parse(args: &[String]) -> Result<(Options, String, Vec<String>), String> 
 
 /// Run a command line; returns the exit status.
 pub fn run(args: &[String]) -> i32 {
+    if args.len() == 1 && args[0] == "--version" {
+        println!("aptsmith {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
     let (opts, command, rest) = match parse(args) {
         Ok(x) => x,
         Err(e) => {

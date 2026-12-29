@@ -38,3 +38,11 @@ The production key is never read, printed, copied or used by tests.
 The work is split into tickets (GitHub issues), taken one at a time in
 order. Each ticket lists its acceptance criteria and the tests that prove
 them.
+
+## Releases
+
+Versions follow semantic versioning. Releases are made with
+`./release.sh <version>` from a clean, pushed `main`: it runs every check,
+writes the CHANGELOG, tags `v<version>` and publishes the x86_64 Linux
+binary on GitHub. 0.x releases are work in progress; 1.0.0 is released
+when the tool is accepted for the mirror.
