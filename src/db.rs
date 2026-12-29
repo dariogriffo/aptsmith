@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -119,37 +119,33 @@ impl State {
     }
 }
 
-/// Holds `<dbdir>/aptsmith.lock` while a command runs.
+/// Holds an exclusive lock on `<dbdir>/aptsmith.lock` while a command
+/// runs. The kernel drops the lock when the process ends, however it ends,
+/// so a killed run never leaves the repository locked.
 pub struct Lock {
-    path: PathBuf,
+    _file: fs::File,
 }
 
 impl Lock {
     pub fn take(dbdir: &Path) -> Result<Lock, String> {
         fs::create_dir_all(dbdir).map_err(|e| format!("Cannot create {}: {e}", dbdir.display()))?;
         let path = dbdir.join(LOCK_FILE);
-        match fs::OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .create(true)
+            .truncate(false)
             .open(&path)
-        {
-            Ok(mut f) => {
-                let _ = writeln!(f, "{}", std::process::id());
-                Ok(Lock { path })
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
-                "Could not acquire lock: '{}' already exists.\n\
-                 Another aptsmith may be running. If not, remove that file.",
+            .map_err(|e| format!("Could not acquire lock '{}': {e}", path.display()))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Lock { _file: file }),
+            Err(fs::TryLockError::WouldBlock) => Err(format!(
+                "Could not acquire lock: '{}' is held by another aptsmith.",
                 path.display()
             )),
-            Err(e) => Err(format!("Could not acquire lock '{}': {e}", path.display())),
+            Err(fs::TryLockError::Error(e)) => {
+                Err(format!("Could not acquire lock '{}': {e}", path.display()))
+            }
         }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
     }
 }
 
@@ -201,6 +197,29 @@ mod tests {
         assert!(State::load(d.path()).unwrap_err().contains("format 99"));
         fs::write(d.path().join(STATE_FILE), "{half").unwrap();
         assert!(State::load(d.path()).unwrap_err().contains("Cannot parse"));
+    }
+
+    #[test]
+    fn a_half_written_save_is_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = State::new();
+        s.files.insert(
+            "pool/x".into(),
+            Checksums {
+                size: 1,
+                md5: "m".into(),
+                sha1: "s".into(),
+                sha256: "t".into(),
+            },
+        );
+        s.save(d.path()).unwrap();
+        // A run killed while saving leaves only the temporary file.
+        fs::write(
+            d.path().join(format!("{STATE_FILE}.new")),
+            "{\"format\":1,\"fi",
+        )
+        .unwrap();
+        assert_eq!(State::load(d.path()).unwrap(), s);
     }
 
     #[test]
