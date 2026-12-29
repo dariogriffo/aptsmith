@@ -16,11 +16,14 @@ path = "src/main.rs"
 [dependencies]
 flate2 = "1.2.0"
 hex = "0.4.3"
+liblzma = "0.4.9"
 md-5 = "0.11.0"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 similar = "3.3.0"
+tar = "0.4.47"
 walkdir = "3.1.1"
+zstd = "0.14.6"
 
 [dev-dependencies]
 tempfile = "3.27.0"

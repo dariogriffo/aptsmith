@@ -70,9 +70,8 @@ impl Version {
         if upstream.is_empty() {
             return err("upstream version is empty");
         }
-        if !upstream.as_bytes()[0].is_ascii_digit() {
-            return err("upstream version must start with a digit");
-        }
+        // dpkg and reprepro only warn when the upstream version does not
+        // start with a digit; see `starts_with_digit`.
         let ok_up = |c: char| c.is_ascii_alphanumeric() || ".-+~:".contains(c);
         if !upstream.chars().all(ok_up) {
             return err("invalid character in upstream version");
@@ -87,6 +86,14 @@ impl Version {
             revision: revision.to_string(),
             explicit_epoch,
         })
+    }
+}
+
+impl Version {
+    /// Policy says the upstream version should start with a digit; reprepro
+    /// warns when it does not, and accepts it.
+    pub fn starts_with_digit(&self) -> bool {
+        self.upstream.as_bytes()[0].is_ascii_digit()
     }
 }
 
@@ -239,7 +246,8 @@ mod tests {
         assert_eq!(Version::parse("0:1.0").unwrap().to_string(), "0:1.0");
         let v = Version::parse("1.0-2-3").unwrap();
         assert_eq!((v.upstream.as_str(), v.revision.as_str()), ("1.0-2", "3"));
-        for bad in ["", "a1", ":1", "x:1", "1:", "1.0-", "1 0", "1_0", "1.0-a_b"] {
+        assert!(!Version::parse("a1").unwrap().starts_with_digit());
+        for bad in ["", ":1", "x:1", "1:", "1.0-", "1 0", "1_0", "1.0-a_b"] {
             assert!(Version::parse(bad).is_err(), "{bad:?} should be refused");
         }
     }

@@ -115,6 +115,9 @@ pub struct Deb {
     pub files: Vec<(String, String)>,
     /// `-Z` value for dpkg-deb: gzip, xz, zstd or none.
     pub compression: String,
+    /// Use this control file as is, unchecked by dpkg-deb, instead of one
+    /// made from the fields above (for packages reprepro must refuse).
+    pub raw_control: Option<String>,
 }
 
 impl Deb {
@@ -133,6 +136,7 @@ impl Deb {
                 format!("{name} {version}\n"),
             )],
             compression: "xz".into(),
+            raw_control: None,
         }
     }
 
@@ -172,7 +176,11 @@ impl Deb {
             writeln!(c, "{k}: {v}").unwrap();
         }
         writeln!(c, "Description: {}", self.description).unwrap();
-        fs::write(r.join("DEBIAN/control"), c).unwrap();
+        fs::write(
+            r.join("DEBIAN/control"),
+            self.raw_control.as_deref().unwrap_or(&c),
+        )
+        .unwrap();
         for (p, body) in &self.files {
             let f = r.join(p);
             fs::create_dir_all(f.parent().unwrap()).unwrap();
@@ -180,7 +188,9 @@ impl Deb {
         }
         fs::create_dir_all(out_dir).unwrap();
         let out = out_dir.join(self.file_name());
+        // --nocheck: tests also build packages dpkg-deb would refuse.
         run(Command::new("dpkg-deb")
+            .arg("--nocheck")
             .env("SOURCE_DATE_EPOCH", EPOCH)
             .arg("--root-owner-group")
             .arg(format!("-Z{}", self.compression))
