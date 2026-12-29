@@ -46,8 +46,10 @@ fn generate(root: &Path, bin: Option<&Path>, key: &TestKey) -> (Option<i32>, Vec
         Some(b) => format!("{}:{path}", b.display()),
         None => path,
     };
+    // Both streams into one pipe, as in the mirror's logs, so the order of
+    // lines between them is compared too.
     let out = Command::new("bash")
-        .arg("generate_index.sh")
+        .args(["-c", "bash generate_index.sh 2>&1"])
         .current_dir(root)
         .env("PATH", path)
         .env("GNUPGHOME", &key.gnupg_home)

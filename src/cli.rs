@@ -83,8 +83,11 @@ pub fn parse(args: &[String]) -> Result<(Options, String, Vec<String>), String> 
 /// Run a command line; returns the exit status.
 pub fn run(args: &[String]) -> i32 {
     if args.len() == 1 && args[0] == "--version" {
-        println!("aptsmith {}", env!("CARGO_PKG_VERSION"));
+        crate::outln!("aptsmith {}", env!("CARGO_PKG_VERSION"));
         return 0;
+    }
+    if args.first().is_some_and(|a| a == "compare") {
+        return compare(&args[1..]);
     }
     let (opts, command, rest) = match parse(args) {
         Ok(x) => x,
@@ -196,6 +199,52 @@ pub fn run(args: &[String]) -> i32 {
     s.finish(changes) as i32
 }
 
+/// `compare [--dists-only] --keyring <file> <left> <right>`: aptsmith's own
+/// command (not reprepro's) to compare two published trees: `.gz` files by
+/// content, top Release files without `Date:`, signatures verified with
+/// gpgv and sqv. Exit status 0 when equal, 1 when not.
+fn compare(args: &[String]) -> i32 {
+    let mut keyring = None;
+    let mut dists_only = false;
+    let mut dirs = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--keyring" => {
+                i += 1;
+                keyring = args.get(i).cloned();
+            }
+            "--dists-only" => dists_only = true,
+            a if a.starts_with('-') => {
+                eprintln!("aptsmith compare: unsupported option {a}");
+                return 2;
+            }
+            a => dirs.push(a.to_string()),
+        }
+        i += 1;
+    }
+    let (Some(keyring), [left, right]) = (keyring, dirs.as_slice()) else {
+        eprintln!("aptsmith compare [--dists-only] --keyring <file> <left> <right>");
+        return 2;
+    };
+    let opts = crate::compare::Options {
+        keyring: keyring.into(),
+    };
+    let tops: &[&str] = if dists_only {
+        &["dists"]
+    } else {
+        &["dists", "pool"]
+    };
+    let report = crate::compare::compare_parts(left.as_ref(), right.as_ref(), &opts, tops);
+    if report.is_empty() {
+        crate::outln!("no differences");
+        0
+    } else {
+        crate::outln!("{report}");
+        1
+    }
+}
+
 /// `list <suite> [<name>]` and `listfilter <suite> <formula>`: read only.
 fn list(layout: &Layout, config: &Config, opts: &Options, command: &str, rest: &[String]) -> i32 {
     let usage = || {
@@ -239,7 +288,7 @@ fn list(layout: &Layout, config: &Config, opts: &Options, command: &str, rest: &
         }
     };
     let only_source = opts.package_type.is_some();
-    print!(
+    crate::out!(
         "{}",
         crate::list::list(
             &state,
@@ -282,7 +331,7 @@ fn import(layout: &Layout, config: &Config, rest: &[String]) -> i32 {
     for p in &r.problems {
         eprintln!("problem: {p}");
     }
-    println!(
+    crate::outln!(
         "{} packages, {} pool files ({} named by no index), {} problems",
         r.packages,
         r.state.files.len(),
@@ -290,7 +339,7 @@ fn import(layout: &Layout, config: &Config, rest: &[String]) -> i32 {
         r.problems.len()
     );
     for u in &r.unreferenced {
-        println!("unreferenced: {u}");
+        crate::outln!("unreferenced: {u}");
     }
     if !r.problems.is_empty() {
         eprintln!("Nothing imported.");

@@ -122,15 +122,21 @@ impl fmt::Display for Report {
 /// Settings for a comparison.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Public keyring (binary or armoured) the signatures must verify with.
+    /// Public keyring, binary (gpgv refuses armoured ones), the signatures
+    /// must verify with.
     pub keyring: PathBuf,
 }
 
 /// Compare the `dists/` and `pool/` trees under two output directories.
 pub fn compare_trees(left: &Path, right: &Path, opts: &Options) -> Report {
+    compare_parts(left, right, opts, &["dists", "pool"])
+}
+
+/// Compare only the named top folders (`dists`, `pool`) of two trees.
+pub fn compare_parts(left: &Path, right: &Path, opts: &Options, tops: &[&str]) -> Report {
     let mut report = Report::default();
-    let lp = list(left);
-    let rp = list(right);
+    let lp = list(left, tops);
+    let rp = list(right, tops);
     for p in lp.union(&rp) {
         let (l, r) = (left.join(p), right.join(p));
         let rel = p.to_string_lossy().into_owned();
@@ -157,10 +163,10 @@ impl Report {
     }
 }
 
-/// Every file and symlink under `dists/` and `pool/`, relative to `root`.
-fn list(root: &Path) -> BTreeSet<PathBuf> {
+/// Every file and symlink under the `tops` folders, relative to `root`.
+fn list(root: &Path, tops: &[&str]) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
-    for top in ["dists", "pool"] {
+    for top in tops {
         let base = root.join(top);
         if !base.exists() {
             continue;

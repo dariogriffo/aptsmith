@@ -434,7 +434,7 @@ impl<'a> Session<'a> {
                 }
             }
         }
-        println!("Calculating packages to pull...");
+        crate::outln!("Calculating packages to pull...");
         let mut plan: Vec<(String, String, Package)> = Vec::new();
         for (c, a) in Session::targets_of(d, component) {
             let target = target_id(&d.codename, &c, &a);
@@ -465,7 +465,7 @@ impl<'a> Session<'a> {
                 }
             }
         }
-        println!("Installing (and possibly deleting) packages...");
+        crate::outln!("Installing (and possibly deleting) packages...");
         for (target, n, p) in plan {
             self.modified.insert(target.clone());
             let t = self.state.targets.entry(target).or_default();
@@ -535,7 +535,7 @@ impl<'a> Session<'a> {
             .cloned()
             .collect();
         if !unused.is_empty() {
-            println!(
+            crate::outln!(
                 "Deleting files just added to the pool but not used.\n(to avoid use --keepunusednewfiles next time)"
             );
             for f in &unused {
@@ -560,7 +560,7 @@ impl<'a> Session<'a> {
                 );
             }
         } else if !lost.is_empty() {
-            println!("Deleting files no longer referenced...");
+            crate::outln!("Deleting files no longer referenced...");
             for f in &lost {
                 self.delete_pool_file(f);
             }
