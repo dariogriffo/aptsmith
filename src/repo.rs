@@ -360,6 +360,104 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    // -------------------------------------------------- removematched, pull
+
+    /// Every target of a suite: binary architectures in conf order, then
+    /// source, for each component (optionally only `component`).
+    pub fn targets_of(d: &Distribution, component: Option<&str>) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for c in d
+            .components
+            .iter()
+            .filter(|c| component.is_none_or(|w| w == c.as_str()))
+        {
+            for a in d.binary_architectures() {
+                out.push((c.clone(), a.to_string()));
+            }
+            if d.has_source() {
+                out.push((c.clone(), "source".to_string()));
+            }
+        }
+        out
+    }
+
+    /// reprepro's `removematched <suite> <glob>`.
+    pub fn remove_matched(&mut self, d: &Distribution, component: Option<&str>, glob: &str) {
+        for (c, a) in Session::targets_of(d, component) {
+            let target = target_id(&d.codename, &c, &a);
+            let names: Vec<String> = match self.state.targets.get(&target) {
+                Some(t) => t.keys().filter(|n| glob_match(glob, n)).cloned().collect(),
+                None => continue,
+            };
+            for n in names {
+                self.remove_from_target(&target, &n);
+            }
+        }
+    }
+
+    /// reprepro's `pull <suite>`: for each target of the suite, take every
+    /// package of the same target in each `Pull:` rule's `From` suite that
+    /// is missing here or newer. Nothing is dropped.
+    pub fn pull(&mut self, d: &Distribution, component: Option<&str>) {
+        let mut from: Vec<&'a Distribution> = Vec::new();
+        for rule in &d.pull {
+            let Some(r) = self.config.pulls.iter().find(|r| &r.name == rule) else {
+                eprintln!(
+                    "Unknown pull rule '{rule}' in distribution '{}'!",
+                    d.codename
+                );
+                self.fail(code::ERROR);
+                return;
+            };
+            match self.config.distribution(&r.from) {
+                Some(f) => from.push(f),
+                None => {
+                    eprintln!("Unknown distribution '{}' in pull rule '{rule}'!", r.from);
+                    self.fail(code::ERROR);
+                    return;
+                }
+            }
+        }
+        println!("Calculating packages to pull...");
+        let mut plan: Vec<(String, String, Package)> = Vec::new();
+        for (c, a) in Session::targets_of(d, component) {
+            let target = target_id(&d.codename, &c, &a);
+            // The best candidate per name over all sources.
+            let mut best: std::collections::BTreeMap<String, Package> = Default::default();
+            for f in &from {
+                let Some(src) = self.state.targets.get(&target_id(&f.codename, &c, &a)) else {
+                    continue;
+                };
+                for (n, p) in src {
+                    let newer = match best.get(n) {
+                        None => true,
+                        Some(b) => newer_than(&p.version, &b.version),
+                    };
+                    if newer {
+                        best.insert(n.clone(), p.clone());
+                    }
+                }
+            }
+            let here = self.state.targets.get(&target);
+            for (n, p) in best {
+                let take = match here.and_then(|t| t.get(&n)) {
+                    None => true,
+                    Some(old) => newer_than(&p.version, &old.version),
+                };
+                if take {
+                    plan.push((target.clone(), n, p));
+                }
+            }
+        }
+        println!("Installing (and possibly deleting) packages...");
+        for (target, n, p) in plan {
+            let t = self.state.targets.entry(target).or_default();
+            if let Some(old) = t.insert(n, p) {
+                self.dereferenced.extend(old.files);
+            }
+        }
+    }
+
     // ------------------------------------------------------------ finishing
 
     /// The end of every command: tidy the pool as reprepro does, save the
@@ -417,6 +515,64 @@ impl<'a> Session<'a> {
     }
 }
 
+/// Whether version `a` sorts after `b` (dpkg rules). Unparsable versions
+/// never win.
+fn newer_than(a: &str, b: &str) -> bool {
+    match (Version::parse(a), Version::parse(b)) {
+        (Ok(x), Ok(y)) => x > y,
+        _ => false,
+    }
+}
+
+/// Shell-style match with `*`, `?` and `[...]`, as fnmatch(3) without flags.
+pub fn glob_match(pattern: &str, name: &str) -> bool {
+    fn class(p: &[char], c: char) -> Option<(bool, usize)> {
+        // p starts after '['; returns (matched, length including ']').
+        let mut i = 0;
+        let negate = matches!(p.first(), Some('!') | Some('^'));
+        if negate {
+            i += 1;
+        }
+        let mut matched = false;
+        let mut first = true;
+        while i < p.len() {
+            if p[i] == ']' && !first {
+                return Some((matched != negate, i + 1));
+            }
+            first = false;
+            if i + 2 < p.len() && p[i + 1] == '-' && p[i + 2] != ']' {
+                if p[i] <= c && c <= p[i + 2] {
+                    matched = true;
+                }
+                i += 3;
+            } else {
+                if p[i] == c {
+                    matched = true;
+                }
+                i += 1;
+            }
+        }
+        None
+    }
+    fn go(p: &[char], n: &[char]) -> bool {
+        match p.first() {
+            None => n.is_empty(),
+            Some('*') => (0..=n.len()).any(|k| go(&p[1..], &n[k..])),
+            Some('?') => !n.is_empty() && go(&p[1..], &n[1..]),
+            Some('[') if !n.is_empty() => match class(&p[1..], n[0]) {
+                Some((true, len)) => go(&p[1 + len..], &n[1..]),
+                Some((false, _)) => false,
+                None => n[0] == '[' && go(&p[1..], &n[1..]),
+            },
+            Some('\\') if p.len() > 1 => !n.is_empty() && n[0] == p[1] && go(&p[2..], &n[1..]),
+            Some(c) => !n.is_empty() && n[0] == *c && go(&p[1..], &n[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    go(&p, &n)
+}
+
 /// reprepro's `checksums_printdifferences`.
 fn print_differences(expected: &Checksums, got: &Checksums) {
     for (name, a, b) in [
@@ -430,5 +586,29 @@ fn print_differences(expected: &Checksums, got: &Checksums) {
     }
     if expected.size != got.size {
         eprintln!("size expected: {}, got: {}", expected.size, got.size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glob_match;
+
+    #[test]
+    fn globs() {
+        for (p, n, want) in [
+            ("*", "anything", true),
+            ("*", "", true),
+            ("lib*", "libfoo", true),
+            ("lib*", "foo", false),
+            ("a?c", "abc", true),
+            ("a?c", "ac", false),
+            ("[ab]x", "bx", true),
+            ("[!ab]x", "bx", false),
+            ("[a-c]*", "cool", true),
+            ("x\\*", "x*", true),
+            ("x\\*", "xy", false),
+        ] {
+            assert_eq!(glob_match(p, n), want, "{p} {n}");
+        }
     }
 }

@@ -120,7 +120,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     match command.as_str() {
-        "includedeb" | "includedsc" | "export" => {}
+        "includedeb" | "includedsc" | "export" | "removematched" | "pull" => {}
         "import" => return import(&layout, &config, &rest),
         other => {
             eprintln!("aptsmith: unsupported command '{other}'");
@@ -150,6 +150,31 @@ pub fn run(args: &[String]) -> i32 {
     match command.as_str() {
         "includedeb" => include(&mut s, &opts, &rest, "includedeb", ".deb"),
         "includedsc" => include(&mut s, &opts, &rest, "includedsc", ".dsc"),
+        "removematched" => {
+            if rest.len() != 2 {
+                eprintln!("aptsmith: removematched <codename> <glob>");
+                s.fail(code::ERROR);
+            } else if let Some(d) = s.distribution(&rest[0]) {
+                s.remove_matched(d, opts.component.as_deref(), &rest[1]);
+            }
+        }
+        "pull" => {
+            let names: Vec<String> = if rest.is_empty() {
+                config
+                    .distributions
+                    .iter()
+                    .filter(|d| !d.pull.is_empty())
+                    .map(|d| d.codename.clone())
+                    .collect()
+            } else {
+                rest.clone()
+            };
+            for n in names {
+                if let Some(d) = s.distribution(&n) {
+                    s.pull(d, opts.component.as_deref());
+                }
+            }
+        }
         "export" => {
             let signer = match &opts.sign_key_file {
                 Some(f) => crate::sign::Signer::KeyFile(cwd.join(f)),
