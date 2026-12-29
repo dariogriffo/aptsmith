@@ -228,6 +228,20 @@ pub fn read(path: &Path) -> Result<Deb, DebError> {
     })
 }
 
+/// A `.deb` from its control chunk and checksums, known from an earlier
+/// [`read`] of the same file: the same checks, without reading the file.
+pub fn from_parts(path: &Path, chunk: String, checksums: Checksums) -> Result<Deb, DebError> {
+    let control = Paragraph::parse_one(&chunk)
+        .map_err(|e| DebError::BadControl(path.to_path_buf(), e.to_string()))?;
+    check(path, &control)?;
+    Ok(Deb {
+        path: path.to_path_buf(),
+        chunk,
+        control,
+        checksums,
+    })
+}
+
 /// reprepro's checks on the control paragraph, in reprepro's order.
 fn check(path: &Path, c: &Paragraph) -> Result<(), DebError> {
     let p = || path.to_path_buf();

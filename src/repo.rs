@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use crate::conf::{Config, Distribution, Layout};
 use crate::db::{Package, State, target_id};
-use crate::deb::{self, Checksums};
+use crate::deb::Checksums;
 use crate::version::Version;
 use crate::{dsc, packages, pool, sources};
 
@@ -45,6 +45,8 @@ pub struct Session<'a> {
     /// Targets whose contents changed (reprepro warns about each, as
     /// nothing was exported).
     modified: BTreeSet<String>,
+    /// What earlier commands learnt from staged files.
+    cache: crate::cache::Cache,
 }
 
 impl<'a> Session<'a> {
@@ -57,6 +59,7 @@ impl<'a> Session<'a> {
             dereferenced: BTreeSet::new(),
             error: None,
             modified: BTreeSet::new(),
+            cache: crate::cache::Cache::load(&layout.dbdir),
         }
     }
 
@@ -86,9 +89,18 @@ impl<'a> Session<'a> {
 
     /// reprepro's `files_preinclude`: make sure `filekey` holds the file at
     /// `src`, copying it in if the pool does not have it yet.
-    fn preinclude(&mut self, src: &Path, shown: &str, filekey: &str) -> Result<Checksums, u8> {
+    fn preinclude(
+        &mut self,
+        src: &Path,
+        shown: &str,
+        filekey: &str,
+        sums: Option<&Checksums>,
+    ) -> Result<Checksums, u8> {
         if let Some(known) = self.state.files.get(filekey).cloned() {
-            let real = Checksums::of_file(src).map_err(|e| self.open_error(src, &e))?;
+            let real = match sums {
+                Some(s) => s.clone(),
+                None => Checksums::of_file(src).map_err(|e| self.open_error(src, &e))?,
+            };
             if known != real {
                 eprintln!(
                     "ERROR: '{shown}' cannot be included as '{filekey}'.\n\
@@ -218,7 +230,7 @@ impl<'a> Session<'a> {
 
     fn try_include_deb(&mut self, d: &Distribution, component: &str, path: &str) -> Result<(), u8> {
         let p = Path::new(path);
-        let mut deb = deb::read(p).map_err(|e| {
+        let mut deb = self.cache.deb(p).map_err(|e| {
             eprintln!("{e}");
             e.exit_code() as u8
         })?;
@@ -241,7 +253,8 @@ impl<'a> Session<'a> {
             deb.source(),
             &pool::binary_file_name(deb.package(), deb.version(), arch),
         );
-        deb.checksums = self.preinclude(p, path, &filekey)?;
+        let sums = deb.checksums.clone();
+        deb.checksums = self.preinclude(p, path, &filekey, Some(&sums))?;
         let entry = packages::entry_for(&deb, &filekey);
         let pkg = Package {
             version: deb.version().to_string(),
@@ -293,7 +306,7 @@ impl<'a> Session<'a> {
         let dir = pool::source_dir(component, &dsc.name);
         // The .dsc itself first.
         let dsc_key = format!("{dir}/{}", dsc.dsc_file_name());
-        let dsc_sums = self.preinclude(p, path, &dsc_key)?;
+        let dsc_sums = self.preinclude(p, path, &dsc_key, None)?;
         dsc.files[0].checksums = dsc_sums;
         let src_dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
         let shown_dir = path.rsplit_once('/').map_or(".", |(d, _)| d).to_string();
@@ -555,6 +568,9 @@ impl<'a> Session<'a> {
         if save && let Err(e) = self.state.save(&self.layout.dbdir) {
             eprintln!("{e}");
             self.fail(code::ERROR);
+        }
+        if save {
+            std::mem::take(&mut self.cache).save(&self.layout.dbdir);
         }
         // reprepro warns, per changed target in conf order, when it frees
         // its distributions at the very end.

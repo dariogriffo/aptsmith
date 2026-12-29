@@ -264,3 +264,49 @@ fn sequoia_signer() {
     );
     assert!(report.is_empty(), "{report}");
 }
+
+/// A staged file rewritten under the same path between commands is read
+/// again (the cache must never hide a change).
+#[test]
+fn same_path_rewritten_between_commands() {
+    use common::{Tool, normalized};
+    let p = Pair::new();
+    let v1 = Deb::new("a", "1.0-1", "amd64").build(&p.fixtures.join("v1"));
+    let v2 = Deb::new("a", "2.0-1", "amd64").build(&p.fixtures.join("v2"));
+    let mut other = Deb::new("a", "2.0-1", "amd64");
+    other.files = vec![("usr/share/doc/a/OTHER".into(), "x\n".into())];
+    let other = other.build(&p.fixtures.join("other"));
+    let staged = p.fixtures.join("staged/a.deb");
+    std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    let dists = [Dist::new("trixie"), Dist::new("sid")];
+    let rr = p.repo("rr", Tool::Reprepro, &dists, &[]);
+    let ap = p.repo("ap", Tool::Aptsmith, &dists, &[]);
+    for (content, suite) in [
+        (&v1, "trixie"),
+        (&v2, "trixie"),
+        (&other, "sid"),
+        (&other, "trixie"),
+    ] {
+        // Rewrite in place, keeping the path (and here the size may match).
+        std::fs::write(&staged, std::fs::read(content).unwrap()).unwrap();
+        let c = inc(suite, &[&staged]);
+        let args: Vec<&str> = c.iter().map(String::as_str).collect();
+        let (x, y) = (rr.cmd(&args), ap.cmd(&args));
+        assert_eq!(
+            (x.code, normalized(&x, &rr.root)),
+            (y.code, normalized(&y, &ap.root)),
+            "{suite}\nreprepro: {x:?}\naptsmith: {y:?}"
+        );
+    }
+    for r in [&rr, &ap] {
+        r.cmd(&["export"]);
+    }
+    let report = aptsmith::compare::compare_trees(
+        &rr.outdir(),
+        &ap.outdir(),
+        &aptsmith::compare::Options {
+            keyring: p.key.keyring.clone(),
+        },
+    );
+    assert!(report.is_empty(), "{report}");
+}

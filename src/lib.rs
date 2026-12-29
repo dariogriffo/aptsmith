@@ -1,5 +1,6 @@
 //! aptsmith: builds and signs the deb.griffo.io apt repository.
 
+pub mod cache;
 pub mod checks;
 pub mod chunk;
 pub mod cli;
