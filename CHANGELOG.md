@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (2026-12-31)
+
+- Accept reprepro's defaults
+- README: list where aptsmith is stricter than reprepro
+
 ## 1.1.0 (2026-12-31)
 
 - Release workflow: smoke tests use qemu-user
