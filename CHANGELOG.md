@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-31)
+
+- Release workflow: smoke tests use qemu-user
+- Release binaries for every Debian architecture
+- Release workflow: build first, then commit, tag and publish
+
 ## 1.0.0 (2026-12-31)
 
 - README for the public release; release workflow builds and publishes the binary
