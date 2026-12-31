@@ -3,11 +3,10 @@
 A fast replacement for the parts of [reprepro](https://salsa.debian.org/debian/reprepro)
 that build and sign an apt repository. It reads the same `conf/`, keeps the
 same layout (`conf/`, `db/`, `dists/`, `pool/`), accepts the same commands
-and flags, and publishes the same files. For a setup like deb.griffo.io's,
-switching is a change of binary name; other setups may first need the
-changes listed under [Requirements](#requirements).
+and flags, and publishes the same files. Switching is a change of binary
+name, within the limits listed under [Defaults and limits](#defaults-and-limits).
 
-aptsmith is a single static binary written in Rust.
+aptsmith is a single binary written in Rust.
 
 ## Why it exists
 
@@ -65,27 +64,34 @@ Options: `-b`/`--basedir`, `--confdir`, `--dbdir`, `-C`/`--component`,
 Like reprepro, aptsmith keeps every earlier inclusion and refuses to
 replace a package with an older version.
 
-### Requirements
+### Defaults and limits
 
-aptsmith is stricter than reprepro. Where reprepro has a default,
-aptsmith asks you to state the value it supports:
+aptsmith follows reprepro's defaults, each checked against reprepro:
+
+- `Tracking:` may be left out, or set to `minimal`.
+- `DscIndices:` may be left out (only `Sources.gz` is written), or set to
+  `Sources Release .gz` or `Sources Release . .gz`.
+- Commands that change the repository export the suites they changed, as
+  reprepro's default `--export=changed` does, unless there was an error.
+  `--export=never` leaves that to a later `aptsmith export`.
+- `includedeb` and `includedsc` without `-C` use the suite's component
+  when it has only one.
+
+Where aptsmith supports less than reprepro, it stops with an error rather
+than guess:
 
 - `conf/distributions` accepts only `Codename`, `Suite`, `Architectures`,
   `Components`, `Description`, `SignWith`, `Tracking`, `DscIndices` and
   `Pull`. Any other field (`Origin`, `Label`, `Version`, `Update`, ...)
   is an error.
-- Every distribution needs `Tracking: minimal` and
-  `DscIndices: Sources Release .gz`.
 - `conf/pulls` accepts only `Name` and `From`.
-- Commands that change the repository (`includedeb`, `includedsc`,
-  `removesrc`, `removematched`, `pull`) need `--export=never`: aptsmith
-  never exports on its own. Run `aptsmith export` afterwards.
-- `includedeb` and `includedsc` need `-C <component>`, even when there is
-  only one.
+- A suite with several components needs `-C` (reprepro guesses it from
+  the package's section).
+- `--export` accepts only `never` and `changed`.
 - `listfilter` supports only `$Source (% <pattern>)`.
 - Source packages (`.dsc`) need both SHA1 and SHA256 checksums.
 
-A minimal working setup:
+A minimal setup:
 
 ```
 # conf/distributions
@@ -94,13 +100,10 @@ Architectures: source amd64 arm64
 Components: main
 Description: My packages
 SignWith: <key fingerprint>
-Tracking: minimal
-DscIndices: Sources Release .gz
 ```
 
 ```sh
-aptsmith -b /srv/repo -C main --export=never includedeb stable my-tool_1.0_amd64.deb
-aptsmith -b /srv/repo export stable
+aptsmith -b /srv/repo includedeb stable my-tool_1.0_amd64.deb
 ```
 
 ### Switching from reprepro

@@ -47,6 +47,9 @@ pub struct Session<'a> {
     modified: BTreeSet<String>,
     /// What earlier commands learnt from staged files.
     cache: crate::cache::Cache,
+    /// Export the suites that changed when the command ends (reprepro's
+    /// default, `--export=changed`), instead of `--export=never`.
+    pub export_changed: bool,
 }
 
 impl<'a> Session<'a> {
@@ -60,6 +63,7 @@ impl<'a> Session<'a> {
             error: None,
             modified: BTreeSet::new(),
             cache: crate::cache::Cache::load(&layout.dbdir),
+            export_changed: false,
         }
     }
 
@@ -527,6 +531,9 @@ impl<'a> Session<'a> {
     /// The end of every command: tidy the pool as reprepro does, save the
     /// state, and return the exit status.
     pub fn finish(mut self, save: bool) -> u8 {
+        if self.export_changed && !self.failed() {
+            self.export_modified();
+        }
         // Files copied in but used by nothing.
         let unused: Vec<String> = self
             .added
@@ -591,6 +598,36 @@ impl<'a> Session<'a> {
                 c
             }
             None => 0,
+        }
+    }
+}
+
+impl Session<'_> {
+    /// `--export=changed`: export every suite with a changed target, in conf
+    /// order; their targets no longer count as modified-but-unexported.
+    fn export_modified(&mut self) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let config = self.config;
+        for d in &config.distributions {
+            let ids: Vec<String> = Session::targets_of(d, None)
+                .into_iter()
+                .map(|(c, a)| target_id(&d.codename, &c, &a))
+                .collect();
+            if !ids.iter().any(|id| self.modified.contains(id)) {
+                continue;
+            }
+            crate::outln!("Exporting indices...");
+            if let Err(e) = crate::export::export(self.layout, d, &self.state, now) {
+                eprintln!("{e}");
+                self.fail(code::ERROR);
+                continue;
+            }
+            for id in ids {
+                self.modified.remove(&id);
+            }
         }
     }
 }

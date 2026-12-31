@@ -324,6 +324,10 @@ pub struct Dist {
     pub architectures: String,
     pub description: String,
     pub pull: Option<String>,
+    /// `None` leaves the field out (reprepro's default).
+    pub tracking: Option<String>,
+    pub dsc_indices: Option<String>,
+    pub components: String,
 }
 
 impl Dist {
@@ -333,7 +337,17 @@ impl Dist {
             architectures: "source amd64 arm64".into(),
             description: "Apt repository for several unofficial packages".into(),
             pull: None,
+            tracking: Some("minimal".into()),
+            dsc_indices: Some("Sources Release .gz".into()),
+            components: "main".into(),
         }
+    }
+
+    /// No Tracking and no DscIndices: a plain reprepro setup.
+    pub fn plain(mut self) -> Dist {
+        self.tracking = None;
+        self.dsc_indices = None;
+        self
     }
 
     pub fn pull(mut self, rule: &str) -> Dist {
@@ -344,12 +358,19 @@ impl Dist {
     /// The stanza in the same field order the mirror's conf uses.
     pub fn stanza(&self, sign_with: &str) -> String {
         let mut s = format!(
-            "Codename: {c}\nArchitectures: {a}\nComponents: main\nDescription: {d}\n\
-             SignWith: {sign_with}\nSuite: {c}\nTracking: minimal\nDscIndices: Sources Release .gz\n",
+            "Codename: {c}\nArchitectures: {a}\nComponents: {m}\nDescription: {d}\n\
+             SignWith: {sign_with}\nSuite: {c}\n",
             c = self.codename,
             a = self.architectures,
+            m = self.components,
             d = self.description
         );
+        if let Some(t) = &self.tracking {
+            writeln!(s, "Tracking: {t}").unwrap();
+        }
+        if let Some(i) = &self.dsc_indices {
+            writeln!(s, "DscIndices: {i}").unwrap();
+        }
         if let Some(p) = &self.pull {
             writeln!(s, "Pull: {p}").unwrap();
         }

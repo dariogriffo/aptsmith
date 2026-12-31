@@ -18,6 +18,7 @@ pub struct Options {
     pub basedir: Option<String>,
     pub confdir: Option<String>,
     pub dbdir: Option<String>,
+    /// `--export=never`; without it, suites that changed are exported.
     pub export_never: bool,
     pub component: Option<String>,
     pub package_type: Option<String>,
@@ -53,12 +54,15 @@ pub fn parse(args: &[String]) -> Result<(Options, String, Vec<String>), String> 
             "--dbdir" => o.dbdir = Some(value(&mut i, flag, inline)?),
             "--export" => {
                 let v = value(&mut i, flag, inline)?;
-                if v != "never" {
-                    return Err(format!(
-                        "--export={v}: aptsmith only supports --export=never"
-                    ));
-                }
-                o.export_never = true;
+                o.export_never = match v.as_str() {
+                    "never" => true,
+                    "changed" => false,
+                    _ => {
+                        return Err(format!(
+                            "--export={v}: aptsmith supports --export=never and --export=changed"
+                        ));
+                    }
+                };
             }
             "-C" | "--component" => o.component = Some(value(&mut i, flag, inline)?),
             "-T" | "--type" => {
@@ -129,10 +133,6 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
     let changes = command != "export";
-    if changes && !opts.export_never {
-        eprintln!("aptsmith: {command} needs --export=never (aptsmith never exports on its own)");
-        return code::ERROR as i32;
-    }
     let _lock = match Lock::take(&layout.dbdir) {
         Ok(l) => l,
         Err(e) => {
@@ -148,6 +148,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let mut s = Session::new(&layout, &config, state);
+    s.export_changed = changes && !opts.export_never;
     match command.as_str() {
         "includedeb" => include(&mut s, &opts, &rest, "includedeb", ".deb"),
         "includedsc" => include(&mut s, &opts, &rest, "includedsc", ".dsc"),
@@ -357,11 +358,6 @@ fn include(s: &mut Session, opts: &Options, rest: &[String], name: &str, ext: &s
         s.fail(code::ERROR);
         return;
     }
-    let Some(component) = opts.component.as_deref() else {
-        eprintln!("aptsmith: {name} needs -C <component> (aptsmith does not guess it)");
-        s.fail(code::ERROR);
-        return;
-    };
     for f in &rest[1..] {
         if !f.ends_with(ext) {
             // reprepro names the file for includedeb only.
@@ -380,6 +376,20 @@ fn include(s: &mut Session, opts: &Options, rest: &[String], name: &str, ext: &s
     }
     let Some(d) = s.distribution(&rest[0]) else {
         return;
+    };
+    // Without -C, the only component; with several, aptsmith does not
+    // guess (reprepro would, from the Section field).
+    let component = match (opts.component.as_deref(), d.components.as_slice()) {
+        (Some(c), _) => c,
+        (None, [only]) => only.as_str(),
+        (None, _) => {
+            eprintln!(
+                "aptsmith: {name} needs -C <component>: '{}' has several components",
+                d.codename
+            );
+            s.fail(code::ERROR);
+            return;
+        }
     };
     if !d.components.iter().any(|c| c == component) {
         eprintln!(
@@ -467,9 +477,26 @@ mod tests {
     }
 
     #[test]
+    fn export_modes() {
+        assert!(
+            parse(&v(&["--export=never", "export"]))
+                .unwrap()
+                .0
+                .export_never
+        );
+        assert!(
+            !parse(&v(&["--export=changed", "export"]))
+                .unwrap()
+                .0
+                .export_never
+        );
+        assert!(!parse(&v(&["export"])).unwrap().0.export_never);
+    }
+
+    #[test]
     fn refuses_what_it_does_not_know() {
         assert!(
-            parse(&v(&["--export=changed", "export"]))
+            parse(&v(&["--export=force", "export"]))
                 .unwrap_err()
                 .contains("--export=never")
         );

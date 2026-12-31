@@ -3,8 +3,8 @@
 //! For every component: one `binary-<arch>` folder per binary architecture,
 //! in conf order, then `source` if the suite has it. Each holds its index,
 //! the gzip of it, and a small Release. The top Release lists them all with
-//! MD5Sum, SHA1 and SHA256, `Sources` included although only `Sources.gz`
-//! is written (`DscIndices: Sources Release .gz`).
+//! MD5Sum, SHA1 and SHA256. `Sources` is listed even when only
+//! `Sources.gz` is written (`DscIndices: Sources Release .gz`).
 
 use std::fs;
 use std::io::Write;
@@ -146,7 +146,7 @@ pub fn export(layout: &Layout, d: &Distribution, state: &State, unix: i64) -> Re
                 format!("{comp}/binary-{arch}")
             };
             let (name, write_plain) = if kind == "source" {
-                ("Sources", false)
+                ("Sources", d.plain_sources)
             } else {
                 ("Packages", true)
             };

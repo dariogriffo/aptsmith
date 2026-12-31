@@ -231,6 +231,10 @@ pub struct Distribution {
     pub sign_with: Option<String>,
     /// Names of `conf/pulls` rules this suite is filled from.
     pub pull: Vec<String>,
+    /// Whether the uncompressed `Sources` is written next to `Sources.gz`
+    /// (`DscIndices: Sources Release . .gz`). reprepro's default, like the
+    /// mirror's `Sources Release .gz`, writes only `Sources.gz`.
+    pub plain_sources: bool,
 }
 
 impl Distribution {
@@ -276,36 +280,32 @@ pub fn parse_distributions(text: &str) -> Result<Vec<Distribution>, ConfError> {
             return Err(ConfError::at(s.line, "no binary architecture".into()));
         }
         let components = words(s.require("Components")?.0);
-        // Tracking and DscIndices change what reprepro does in ways only the
-        // mirror's values are built for.
+        // Tracking: only `minimal`, or none (reprepro's default). Neither
+        // changes what is published by the commands aptsmith supports.
         if let Some((v, l)) = s.get("Tracking")
             && v != "minimal"
         {
             return Err(ConfError::at(
                 l,
-                format!("unsupported Tracking value {v:?}"),
+                format!("unsupported Tracking value {v:?} (only 'minimal' is supported)"),
             ));
         }
-        if let Some((v, l)) = s.get("DscIndices")
-            && v != "Sources Release .gz"
-        {
-            return Err(ConfError::at(
-                l,
-                format!("unsupported DscIndices value {v:?}"),
-            ));
-        }
-        if s.get("Tracking").is_none() {
-            return Err(ConfError::at(
-                s.line,
-                "missing field Tracking (only 'minimal' is supported)".into(),
-            ));
-        }
-        if s.get("DscIndices").is_none() {
-            return Err(ConfError::at(
-                s.line,
-                "missing field DscIndices (only 'Sources Release .gz' is supported)".into(),
-            ));
-        }
+        // DscIndices: none (reprepro's default, `Sources.gz` only), the
+        // mirror's value, or with the uncompressed `Sources` too.
+        let plain_sources = match s.get("DscIndices") {
+            None => false,
+            Some(("Sources Release . .gz", _)) => true,
+            Some(("Sources Release .gz", _)) => false,
+            Some((v, l)) => {
+                return Err(ConfError::at(
+                    l,
+                    format!(
+                        "unsupported DscIndices value {v:?} (only 'Sources Release .gz' \
+                         and 'Sources Release . .gz' are supported)"
+                    ),
+                ));
+            }
+        };
         out.push(Distribution {
             codename: codename.to_string(),
             suite: s.get("Suite").map(|(v, _)| v.to_string()),
@@ -314,6 +314,7 @@ pub fn parse_distributions(text: &str) -> Result<Vec<Distribution>, ConfError> {
             description: s.get("Description").map(|(v, _)| v.to_string()),
             sign_with: s.get("SignWith").map(|(v, _)| v.to_string()),
             pull: s.get("Pull").map(|(v, _)| words(v)).unwrap_or_default(),
+            plain_sources,
         });
     }
     Ok(out)
@@ -456,11 +457,23 @@ mod tests {
     fn unsupported_values_are_errors() {
         let e = parse_distributions(&ONE.replace("minimal", "all")).unwrap_err();
         assert!(e.message.contains("Tracking"), "{e}");
-        let e = parse_distributions(&ONE.replace("Sources Release .gz", "Sources Release . .gz"))
+        let e = parse_distributions(&ONE.replace("Sources Release .gz", "Sources Release .xz"))
             .unwrap_err();
         assert!(e.message.contains("DscIndices"), "{e}");
-        let e = parse_distributions(&ONE.replace("Tracking: minimal\n", "")).unwrap_err();
-        assert!(e.message.contains("missing field Tracking"), "{e}");
+    }
+
+    #[test]
+    fn reprepro_defaults() {
+        let d = parse_distributions(ONE).unwrap();
+        assert!(!d[0].plain_sources);
+        let plain = ONE
+            .replace("Tracking: minimal\n", "")
+            .replace("DscIndices: Sources Release .gz\n", "");
+        let d = parse_distributions(&plain).unwrap();
+        assert!(!d[0].plain_sources);
+        let d = parse_distributions(&ONE.replace("Sources Release .gz", "Sources Release . .gz"))
+            .unwrap();
+        assert!(d[0].plain_sources);
     }
 
     #[test]
