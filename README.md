@@ -53,3 +53,7 @@ Only what is published: `dists/` and `pool/`, as the comparator checks them.
 Messages and logs may differ from reprepro's. The exceptions are what the
 mirror's script reads: the exit status, the `list`/`listfilter` output and
 the `ERROR: '<file>' cannot be included` lines it records as failures.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

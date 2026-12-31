@@ -4,6 +4,7 @@ version = "0.13.0"
 edition = "2024"
 rust-version = "1.101"
 description = "Builds and signs the deb.griffo.io apt repository"
+license = "MIT"
 publish = false
 
 [lib]

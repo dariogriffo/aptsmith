@@ -75,7 +75,7 @@ dist=$(mktemp -d)
 trap 'rm -rf "$dist"' EXIT
 name="aptsmith-$version-x86_64-linux"
 mkdir "$dist/$name"
-cp target/release/aptsmith README.md CHANGELOG.md tools/real-compare.sh "$dist/$name/"
+cp target/release/aptsmith README.md CHANGELOG.md LICENSE tools/real-compare.sh "$dist/$name/"
 tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
 (cd "$dist" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 gh release create "$tag" "$dist/$name.tar.gz" "$dist/$name.tar.gz.sha256" \
