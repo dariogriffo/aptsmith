@@ -3,8 +3,9 @@
 A fast replacement for the parts of [reprepro](https://salsa.debian.org/debian/reprepro)
 that build and sign an apt repository. It reads the same `conf/`, keeps the
 same layout (`conf/`, `db/`, `dists/`, `pool/`), accepts the same commands
-and flags, and publishes the same files. Switching is a change of binary
-name.
+and flags, and publishes the same files. For a setup like deb.griffo.io's,
+switching is a change of binary name; other setups may first need the
+changes listed under [Requirements](#requirements).
 
 aptsmith is a single static binary written in Rust.
 
@@ -63,6 +64,44 @@ Options: `-b`/`--basedir`, `--confdir`, `--dbdir`, `-C`/`--component`,
 
 Like reprepro, aptsmith keeps every earlier inclusion and refuses to
 replace a package with an older version.
+
+### Requirements
+
+aptsmith is stricter than reprepro. Where reprepro has a default,
+aptsmith asks you to state the value it supports:
+
+- `conf/distributions` accepts only `Codename`, `Suite`, `Architectures`,
+  `Components`, `Description`, `SignWith`, `Tracking`, `DscIndices` and
+  `Pull`. Any other field (`Origin`, `Label`, `Version`, `Update`, ...)
+  is an error.
+- Every distribution needs `Tracking: minimal` and
+  `DscIndices: Sources Release .gz`.
+- `conf/pulls` accepts only `Name` and `From`.
+- Commands that change the repository (`includedeb`, `includedsc`,
+  `removesrc`, `removematched`, `pull`) need `--export=never`: aptsmith
+  never exports on its own. Run `aptsmith export` afterwards.
+- `includedeb` and `includedsc` need `-C <component>`, even when there is
+  only one.
+- `listfilter` supports only `$Source (% <pattern>)`.
+- Source packages (`.dsc`) need both SHA1 and SHA256 checksums.
+
+A minimal working setup:
+
+```
+# conf/distributions
+Codename: stable
+Architectures: source amd64 arm64
+Components: main
+Description: My packages
+SignWith: <key fingerprint>
+Tracking: minimal
+DscIndices: Sources Release .gz
+```
+
+```sh
+aptsmith -b /srv/repo -C main --export=never includedeb stable my-tool_1.0_amd64.deb
+aptsmith -b /srv/repo export stable
+```
 
 ### Switching from reprepro
 
