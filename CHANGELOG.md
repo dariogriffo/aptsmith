@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0 (2026-12-31)
+
+- README for the public release; release workflow builds and publishes the binary
+- License under MIT
+
 ## 0.13.0 (2026-12-29)
 
 - real-compare: time with date only, no bc
