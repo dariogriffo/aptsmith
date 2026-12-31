@@ -3,11 +3,11 @@
 #
 #   ./release.sh 0.2.0
 #
-# Checks that main is clean and up to date, sets the version in Cargo.toml,
-# runs every check, adds a CHANGELOG.md section from the commits since the
-# last release, commits "Release <version>", tags v<version> and pushes.
-# The tag starts .github/workflows/release.yml, which builds the static binary
-# and publishes the GitHub release.
+# Checks that main is clean and up to date and that <version> is new, runs
+# every check, then starts .github/workflows/release.yml. The workflow builds
+# the binary first; only if the build passes does it set the version, add the
+# CHANGELOG.md section, commit "Release <version>", tag v<version>, push and
+# publish the GitHub release. A failed build leaves no commit, tag or release.
 set -euo pipefail
 
 version=${1:-}
@@ -42,30 +42,10 @@ if [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$vers
     exit 1
 fi
 
-# Checks first, so a failure leaves the tree as it was.
+# Checks first. Nothing is committed or tagged here: the workflow builds the
+# binary, and only when that passes does it commit, tag and publish.
 make check
-sed -i "0,/^version = \".*\"$/s//version = \"$version\"/" Cargo.toml
-cargo update -q -p aptsmith
-
-last=$(git describe --tags --abbrev=0 2>/dev/null || true)
-range=${last:+$last..}HEAD
-notes=$(git log --no-merges --format='- %s' "$range")
-{
-    echo "# Changelog"
-    echo
-    echo "## $version ($(date -u +%Y-%m-%d))"
-    echo
-    echo "$notes"
-    if [[ -f CHANGELOG.md ]]; then
-        echo
-        tail -n +3 CHANGELOG.md
-    fi
-} > CHANGELOG.md.new
-mv CHANGELOG.md.new CHANGELOG.md
-
-git add Cargo.toml Cargo.lock CHANGELOG.md
-git commit -q -m "Release $version"
-git tag -a "$tag" -m "aptsmith $version"
-git push -q origin main "$tag"
-
-echo "Tagged $tag: the release workflow builds the binary and publishes it."
+gh workflow run release.yml --ref main -f version="$version"
+echo "Started the release workflow for $tag:"
+sleep 5
+gh run list --workflow release.yml --limit 1 --json url --jq '.[0].url'

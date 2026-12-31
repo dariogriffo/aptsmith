@@ -1,14 +1,24 @@
 name: release
 
-# A pushed v<version> tag (from ./release.sh) builds aptsmith for every
-# architecture and publishes the GitHub release.
+# Started by ./release.sh <version>. The binary is built first, from the
+# main commit the run started on, with the new version set. Only when every
+# build passes does the publish job commit "Release <version>", tag
+# v<version>, push both and publish the GitHub release. A failed build
+# leaves no commit, tag or release.
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (x.y.z)
+        required: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -19,20 +29,30 @@ jobs:
         include:
           # Debian architecture name, Rust target, zig target, qemu for the smoke test.
           # amd64 only for now; more architectures are added here.
-          - { arch: amd64,   target: x86_64-unknown-linux-musl,       zig: x86_64-unknown-linux-musl,       qemu: '' }
+          - { arch: amd64, target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, qemu: '' }
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Check the tag matches Cargo.toml
+      - name: Check the version
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          test "v$version" = "$GITHUB_REF_NAME"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$GITHUB_REF_NAME" = main
+          if git rev-parse -q --verify "refs/tags/v$VERSION"; then echo "v$VERSION exists"; exit 1; fi
+          current=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "$current" != "$VERSION"
+          test "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)" = "$VERSION"
 
       - name: Install Rust (version from rust-toolchain.toml) and the target
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add ${{ matrix.target }}
+
+      - name: Set the version
+        run: tools/bump.sh "$VERSION"
 
       - name: Install cargo-zigbuild
         run: |
@@ -44,16 +64,17 @@ jobs:
         run: cargo zigbuild --release --locked --target ${{ matrix.zig }}
 
       - name: Smoke test
-        if: matrix.arch == 'amd64' || matrix.qemu != ''
         run: |
           bin=target/${{ matrix.target }}/release/aptsmith
           if [ -n "${{ matrix.qemu }}" ]; then
             sudo apt-get update -q
             sudo apt-get install -y -q qemu-user-static
-            qemu-${{ matrix.qemu }}-static "$bin" --version
+            out=$(qemu-${{ matrix.qemu }}-static "$bin" --version)
           else
-            "$bin" --version
+            out=$("$bin" --version)
           fi
+          echo "$out"
+          test "$out" = "aptsmith $VERSION"
 
       - name: Package
         run: |
@@ -70,31 +91,45 @@ jobs:
           path: dist/*.tar.gz*
           if-no-files-found: error
 
-  release:
+  publish:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
-          path: dist
+          path: ${{ runner.temp }}/dist
           merge-multiple: true
 
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Commit and tag
         run: |
-          version=${GITHUB_REF_NAME#v}
-          # This version's CHANGELOG section, without its heading.
-          awk -v v="$version" '
+          rustup show active-toolchain || rustup toolchain install
+          tools/bump.sh "$VERSION"
+          # Authored like the commit being released.
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          git commit -q -m "Release $VERSION"
+          git tag -a "v$VERSION" -m "aptsmith $VERSION"
+          # Both or neither; refused if main moved since the run started.
+          git push --atomic origin HEAD:main "v$VERSION"
+
+      - name: Publish the release
+        run: |
+          awk -v v="$VERSION" '
             $0 ~ "^## " v " " { on = 1; next }
             on && /^## / { exit }
             on { print }
-          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          ' CHANGELOG.md | sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
           pre=
-          case "$version" in 0.*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.tar.gz.sha256 \
-            --title "aptsmith $version" --notes-file notes.md $pre
+          case "$VERSION" in 0.*) pre=--prerelease ;; esac
+          gh release create "v$VERSION" "$RUNNER_TEMP"/dist/*.tar.gz "$RUNNER_TEMP"/dist/*.tar.gz.sha256 \
+            --title "aptsmith $VERSION" --notes-file "$RUNNER_TEMP/notes.md" $pre

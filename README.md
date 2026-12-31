@@ -129,14 +129,15 @@ Tests only use throwaway signing keys made in a temporary GnuPG home.
 ## Releases
 
 Versions follow semantic versioning. `./release.sh <version>`, from a
-clean `main` that matches `origin/main`:
+clean `main` that matches `origin/main`, runs every check and starts the
+release workflow. The workflow:
 
-1. runs every check;
-2. sets the version and writes the CHANGELOG section;
-3. tags `v<version>` and pushes.
+1. builds the static binary with the new version and smoke-tests it;
+2. only if that passes, sets the version, writes the CHANGELOG section,
+   commits `Release <version>`, tags `v<version>` and pushes both;
+3. publishes the GitHub release with the archive and its SHA256.
 
-The tag starts the release workflow. It builds the static binary and publishes the GitHub release with each archive and its
-SHA256.
+A failed build leaves no commit, tag or release behind.
 
 ## Licence
 
