@@ -1,0 +1,100 @@
+name: release
+
+# A pushed v<version> tag (from ./release.sh) builds aptsmith for every
+# architecture and publishes the GitHub release.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Debian architecture name, Rust target, zig target, qemu for the smoke test.
+          # amd64 only for now; more architectures are added here.
+          - { arch: amd64,   target: x86_64-unknown-linux-musl,       zig: x86_64-unknown-linux-musl,       qemu: '' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install Rust (version from rust-toolchain.toml) and the target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+
+      - name: Install cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install -q cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: cargo zigbuild --release --locked --target ${{ matrix.zig }}
+
+      - name: Smoke test
+        if: matrix.arch == 'amd64' || matrix.qemu != ''
+        run: |
+          bin=target/${{ matrix.target }}/release/aptsmith
+          if [ -n "${{ matrix.qemu }}" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q qemu-user-static
+            qemu-${{ matrix.qemu }}-static "$bin" --version
+          else
+            "$bin" --version
+          fi
+
+      - name: Package
+        run: |
+          name="aptsmith-$VERSION-linux-${{ matrix.arch }}"
+          mkdir -p "dist/$name"
+          cp target/${{ matrix.target }}/release/aptsmith README.md CHANGELOG.md LICENSE \
+             tools/real-compare.sh "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aptsmith-${{ matrix.arch }}
+          path: dist/*.tar.gz*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          # This version's CHANGELOG section, without its heading.
+          awk -v v="$version" '
+            $0 ~ "^## " v " " { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          pre=
+          case "$version" in 0.*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.tar.gz.sha256 \
+            --title "aptsmith $version" --notes-file notes.md $pre

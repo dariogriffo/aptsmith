@@ -1,58 +1,142 @@
 # aptsmith
 
-Builds and signs the deb.griffo.io apt repository. It replaces the reprepro
-steps of `generate_index.sh` in the mirror repo with one fast, purpose-built
-Rust tool.
+A fast replacement for the parts of [reprepro](https://salsa.debian.org/debian/reprepro)
+that build and sign an apt repository. It reads the same `conf/`, keeps the
+same layout (`conf/`, `db/`, `dists/`, `pool/`), accepts the same commands
+and flags, and publishes the same files. Switching is a change of binary
+name.
 
-## Goal
+aptsmith is a single static binary written in Rust.
 
-From the same staged `.deb` and `.dsc` files and the same `conf/`,
-aptsmith produces the same repository reprepro produces today:
+## Why it exists
 
-- `pool/`, byte for byte;
-- `dists/<suite>/`: `Packages`, `Packages.gz`, `Sources.gz` and every
-  `Release` file, byte for byte apart from the `Date:` field;
-- `Release.gpg` and `InRelease`, which must verify with `gpgv` and `sqv`
-  against the same key and sign the same text.
+aptsmith was built for [deb.griffo.io](https://deb.griffo.io), an apt
+repository of current developer tools for Debian and Ubuntu: around 150 tools
+across 9 suites (Debian bookworm, trixie, forky and sid; Ubuntu jammy, noble,
+questing, resolute and stonking), plus alias suites and a free lane.
 
-The same rules apply to the 9 suites, the 5 alias suites (Kali, Devuan) and
-the free lane.
+Every new upstream release there is staged and published with reprepro. As
+the repository grew, reprepro became the slowest step: it re-reads and
+re-hashes every staged file for every suite on every run, and its Berkeley
+DB database lives on disk. Publishing one new package could take half an
+hour, which delays every release that comes after it.
 
-It keeps reprepro's standard layout (`conf/`, `db/`, `dists/`, `pool/`) and
-accepts the same commands and flags the mirror runs today, so switching is
-a change of binary name. It covers what this mirror uses only. It is not
-a general reprepro replacement.
+aptsmith does the same job with an in-memory model and a file cache, so it
+only reads what changed.
 
-## How correctness is proven
+## Results
 
-Every behaviour is checked against a real reprepro run, the oracle. A test
-builds a small set of fixture packages, runs reprepro and aptsmith on the
-same input into two directories, and compares the trees. See the tickets
-for the harness and the comparison rules.
+On a copy of the real deb.griffo.io mirror (all suites, both lanes), both
+tools rebuilt the repository from the same input:
 
-Tests only ever use throwaway signing keys made in a temporary GnuPG home.
-The production key is never read, printed, copied or used by tests.
+| | reprepro | aptsmith |
+|---|---:|---:|
+| full run | 1721.3 s | 193.4 s |
+| differences in `dists/` and `pool/` | | none |
 
-## Work plan
+On a synthetic tree shaped like the mirror, an unchanged rerun takes about
+37 s of reprepro's own time and about 2 s of aptsmith's. See
+[BENCHMARKS.md](BENCHMARKS.md) for the method and every figure.
 
-The work is split into tickets (GitHub issues), taken one at a time in
-order. Each ticket lists its acceptance criteria and the tests that prove
-them.
+## Can I use it?
 
-## Releases
+Yes, if your repository is managed with the reprepro commands below.
+aptsmith covers what deb.griffo.io uses. It is not a full reprepro: there
+are no `update` rules from remote mirrors, no incoming queue and no
+`.changes` processing.
 
-Versions follow semantic versioning. Releases are made with
-`./release.sh <version>` from a clean, pushed `main`: it runs every check,
-writes the CHANGELOG, tags `v<version>` and publishes the x86_64 Linux
-binary on GitHub. 0.x releases are work in progress; 1.0.0 is released
-when the tool is accepted for the mirror.
+| command | notes |
+|---|---|
+| `includedeb <suite> <file.deb>...` | |
+| `includedsc <suite> <file.dsc>...` | |
+| `export [<suite>...]` | |
+| `list <suite> [<name>]` | |
+| `listfilter <suite> <filter>` | with `--list-format` |
+| `removesrc <suite> <source> [<version>]` | |
+| `removematched <suite> <glob>` | |
+| `pull [<suite>...]` | `Pull:` rules between suites of the same repository |
+| `import [--dry-run]` | aptsmith only: takes over a tree reprepro published |
+| `compare --keyring <file> <left> <right>` | aptsmith only: compares two published trees |
+
+Options: `-b`/`--basedir`, `--confdir`, `--dbdir`, `-C`/`--component`,
+`-T dsc`, `--export=never`, `--list-format`.
+
+Like reprepro, aptsmith keeps every earlier inclusion and refuses to
+replace a package with an older version.
+
+### Switching from reprepro
+
+1. Install `gpg`: signing uses the `SignWith:` key from
+   `conf/distributions`, as reprepro does.
+2. Take over the published tree once. Your `dists/` and `pool/` are read
+   and checked, and nothing is changed:
+
+   ```sh
+   aptsmith -b /srv/repo import --dry-run
+   aptsmith -b /srv/repo import
+   ```
+
+3. Run your scripts with `aptsmith` in place of `reprepro`, or put it on
+   `PATH` under the name `reprepro`.
+
+aptsmith keeps its state in `db/` (`aptsmith-state.json` and
+`aptsmith-cache.json`). reprepro's own database is not read or written.
+
+## Install
+
+Download the archive from the
+[latest release](https://github.com/dariogriffo/aptsmith/releases/latest),
+check it against its `.sha256` file and put `aptsmith` on your `PATH`.
+
+Releases ship a static binary for amd64. Other architectures can be built
+from source.
+
+To build from source: `cargo build --release --locked` (the Rust version
+is pinned in `rust-toolchain.toml`).
 
 ## What must match
 
-Only what is published: `dists/` and `pool/`, as the comparator checks them.
-Messages and logs may differ from reprepro's. The exceptions are what the
-mirror's script reads: the exit status, the `list`/`listfilter` output and
-the `ERROR: '<file>' cannot be included` lines it records as failures.
+Only what is published: `dists/` and `pool/`.
+
+- `pool/`: byte for byte;
+- `Packages`, `Packages.gz`, `Sources.gz` and every `Release`: byte for
+  byte apart from the `Date:` field;
+- `Release.gpg` and `InRelease`: they must verify with `gpgv` and `sqv`
+  against the same key and sign the same text.
+
+Messages and logs may differ from reprepro's. The exceptions are what
+scripts read: the exit status, the `list`/`listfilter` output and the
+`ERROR: '<file>' cannot be included` lines.
+
+## How correctness is proven
+
+Every behaviour is checked against a real reprepro run. A test builds
+fixture packages, runs reprepro and aptsmith on the same input into two
+directories and compares the trees. The suite also runs deb.griffo.io's own
+`generate_index.sh` against both tools.
+
+[`tools/real-compare.sh`](tools/real-compare.sh) does the same on a copy of
+a real repository: it hard-links the staged files, runs your script with
+each tool and compares the outputs. Nothing is published.
+
+Tests only use throwaway signing keys made in a temporary GnuPG home.
+
+## Development
+
+`make check` runs rustfmt, clippy and the tests. The tests need `reprepro`,
+`dpkg-dev`, `gnupg`, `gpgv`, `sqv`, `xz-utils` and `zstd`.
+
+## Releases
+
+Versions follow semantic versioning. `./release.sh <version>`, from a
+clean `main` that matches `origin/main`:
+
+1. runs every check;
+2. sets the version and writes the CHANGELOG section;
+3. tags `v<version>` and pushes.
+
+The tag starts the release workflow. It builds the static binary and publishes the GitHub release with each archive and its
+SHA256.
 
 ## Licence
 

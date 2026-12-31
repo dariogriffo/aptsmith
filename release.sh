@@ -5,11 +5,9 @@
 #
 # Checks that main is clean and up to date, sets the version in Cargo.toml,
 # runs every check, adds a CHANGELOG.md section from the commits since the
-# last release, commits "Release <version>", tags v<version>, pushes, and
-# publishes a GitHub release with the x86_64 Linux binary and its SHA256.
-#
-# 0.x.y releases are for work in progress. 1.0.0 is released only when
-# Dario decides aptsmith is ready.
+# last release, commits "Release <version>", tags v<version> and pushes.
+# The tag starts .github/workflows/release.yml, which builds the static binary
+# and publishes the GitHub release.
 set -euo pipefail
 
 version=${1:-}
@@ -48,7 +46,6 @@ fi
 make check
 sed -i "0,/^version = \".*\"$/s//version = \"$version\"/" Cargo.toml
 cargo update -q -p aptsmith
-cargo build -q --release --locked
 
 last=$(git describe --tags --abbrev=0 2>/dev/null || true)
 range=${last:+$last..}HEAD
@@ -71,14 +68,4 @@ git commit -q -m "Release $version"
 git tag -a "$tag" -m "aptsmith $version"
 git push -q origin main "$tag"
 
-dist=$(mktemp -d)
-trap 'rm -rf "$dist"' EXIT
-name="aptsmith-$version-x86_64-linux"
-mkdir "$dist/$name"
-cp target/release/aptsmith README.md CHANGELOG.md LICENSE tools/real-compare.sh "$dist/$name/"
-tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
-(cd "$dist" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-gh release create "$tag" "$dist/$name.tar.gz" "$dist/$name.tar.gz.sha256" \
-    --title "aptsmith $version" --notes "$notes" \
-    $([[ "$version" == 0.* ]] && echo --prerelease)
-echo "Released $tag"
+echo "Tagged $tag: the release workflow builds the binary and publishes it."
