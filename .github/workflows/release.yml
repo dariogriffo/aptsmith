@@ -77,8 +77,8 @@ jobs:
           libc=${{ matrix.libc }}
           if [ -n "${{ matrix.qemu }}" ]; then
             sudo apt-get update -q
-            sudo apt-get install -y -q qemu-user-static ${libc:+libc6-${libc%%-*}-cross}
-            out=$(qemu-${{ matrix.qemu }}-static ${libc:+-L /usr/$libc} "$bin" --version)
+            sudo apt-get install -y -q qemu-user ${libc:+libc6-${libc%%-*}-cross}
+            out=$(qemu-${{ matrix.qemu }} ${libc:+-L /usr/$libc} "$bin" --version)
           else
             out=$("$bin" --version)
           fi
