@@ -84,12 +84,13 @@ aptsmith keeps its state in `db/` (`aptsmith-state.json` and
 
 ## Install
 
-Download the archive from the
+Download the archive for your architecture from the
 [latest release](https://github.com/dariogriffo/aptsmith/releases/latest),
 check it against its `.sha256` file and put `aptsmith` on your `PATH`.
 
-Releases ship a static binary for amd64. Other architectures can be built
-from source.
+Releases ship a binary for amd64, arm64, armhf, i386, riscv64, ppc64el,
+loong64 and s390x. All are static except s390x, which needs glibc 2.17 or
+newer.
 
 To build from source: `cargo build --release --locked` (the Rust version
 is pinned in `rust-toolchain.toml`).
@@ -132,10 +133,11 @@ Versions follow semantic versioning. `./release.sh <version>`, from a
 clean `main` that matches `origin/main`, runs every check and starts the
 release workflow. The workflow:
 
-1. builds the static binary with the new version and smoke-tests it;
+1. builds the binary for every architecture with the new version and runs
+   each one (under qemu-user for the foreign ones);
 2. only if that passes, sets the version, writes the CHANGELOG section,
    commits `Release <version>`, tags `v<version>` and pushes both;
-3. publishes the GitHub release with the archive and its SHA256.
+3. publishes the GitHub release with every archive and its SHA256.
 
 A failed build leaves no commit, tag or release behind.
 

@@ -27,9 +27,17 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # Debian architecture name, Rust target, zig target, qemu for the smoke test.
-          # amd64 only for now; more architectures are added here.
-          - { arch: amd64, target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, qemu: '' }
+          # Debian architecture, Rust target, zig target, qemu for the smoke test,
+          # and for a glibc build the cross libc the smoke test runs against.
+          - { arch: amd64,   target: x86_64-unknown-linux-musl,      zig: x86_64-unknown-linux-musl,      qemu: '',          libc: '' }
+          - { arch: arm64,   target: aarch64-unknown-linux-musl,     zig: aarch64-unknown-linux-musl,     qemu: aarch64,     libc: '' }
+          - { arch: armhf,   target: armv7-unknown-linux-musleabihf, zig: armv7-unknown-linux-musleabihf, qemu: arm,         libc: '' }
+          - { arch: i386,    target: i686-unknown-linux-musl,        zig: i686-unknown-linux-musl,        qemu: i386,        libc: '' }
+          - { arch: riscv64, target: riscv64gc-unknown-linux-musl,   zig: riscv64gc-unknown-linux-musl,   qemu: riscv64,     libc: '' }
+          - { arch: ppc64el, target: powerpc64le-unknown-linux-musl, zig: powerpc64le-unknown-linux-musl, qemu: ppc64le,     libc: '' }
+          - { arch: loong64, target: loongarch64-unknown-linux-musl, zig: loongarch64-unknown-linux-musl, qemu: loongarch64, libc: '' }
+          # Rust ships no musl std for s390x: glibc, linked for 2.17 and newer.
+          - { arch: s390x,   target: s390x-unknown-linux-gnu,        zig: s390x-unknown-linux-gnu.2.17,   qemu: s390x,       libc: s390x-linux-gnu }
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -66,10 +74,11 @@ jobs:
       - name: Smoke test
         run: |
           bin=target/${{ matrix.target }}/release/aptsmith
+          libc=${{ matrix.libc }}
           if [ -n "${{ matrix.qemu }}" ]; then
             sudo apt-get update -q
-            sudo apt-get install -y -q qemu-user-static
-            out=$(qemu-${{ matrix.qemu }}-static "$bin" --version)
+            sudo apt-get install -y -q qemu-user-static ${libc:+libc6-${libc%%-*}-cross}
+            out=$(qemu-${{ matrix.qemu }}-static ${libc:+-L /usr/$libc} "$bin" --version)
           else
             out=$("$bin" --version)
           fi
@@ -118,7 +127,7 @@ jobs:
           git config user.email "$(git log -1 --format=%ae)"
           git add Cargo.toml Cargo.lock CHANGELOG.md
           git commit -q -m "Release $VERSION"
-          git tag -a "v$VERSION" -m "aptsmith $VERSION"
+          git tag -a "v$VERSION" -m "$VERSION"
           # Both or neither; refused if main moved since the run started.
           git push --atomic origin HEAD:main "v$VERSION"
 
@@ -132,4 +141,4 @@ jobs:
           pre=
           case "$VERSION" in 0.*) pre=--prerelease ;; esac
           gh release create "v$VERSION" "$RUNNER_TEMP"/dist/*.tar.gz "$RUNNER_TEMP"/dist/*.tar.gz.sha256 \
-            --title "aptsmith $VERSION" --notes-file "$RUNNER_TEMP/notes.md" $pre
+            --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" $pre
